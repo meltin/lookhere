@@ -121,30 +121,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 panel.hidesOnDeactivate = false
                 panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
                 panel.collectionBehavior = overlayBehavior
-                let label = NSTextField(labelWithString: "")
-                label.font = .systemFont(ofSize: 12, weight: .medium)
-                label.textColor = .white
-                let box = NSView()
-                box.wantsLayer = true
-                box.layer?.backgroundColor = NSColor(white: 0.1, alpha: 0.92).cgColor
-                box.layer?.cornerRadius = 6
-                box.addSubview(label)
-                panel.contentView = box
                 toolTip = panel
                 return panel
             }()
-            guard let label = panel.contentView?.subviews.first as? NSTextField else { return }
-            // 「ペン (P)」を、名前と、薄い色のショートカットに分けて見せる
+            // 「ペン (P)」を、名前と、キーの形で囲んだショートカットに分けて見せる
             let parts = text.split(separator: " (")
-            let shown = NSMutableAttributedString(string: String(parts[0]))
-            if parts.count == 2 {
-                shown.append(NSAttributedString(string: "   " + parts[1].dropLast(),
-                                                attributes: [.foregroundColor: NSColor(white: 1, alpha: 0.55)]))
-            }
-            label.attributedStringValue = shown
-            label.sizeToFit()
-            label.setFrameOrigin(NSPoint(x: 8, y: 5))
-            let size = NSSize(width: label.frame.width + 16, height: label.frame.height + 10)
+            let host = NSHostingView(rootView: ToolTipView(name: String(parts[0]), key: parts.count == 2 ? String(parts[1].dropLast()) : nil))
+            panel.contentView = host
+            let size = host.fittingSize
             // ボタンのすぐ隣に出す。ツールバーのボタンなら帯の上に重ね、帯のボタンなら帯の外に出す
             let (mouse, gap, bar) = (NSEvent.mouseLocation, CGFloat(6), toolbarArea(of: toolbar, includesOptions: false))
             let area = bar.contains(mouse) ? bar : toolbarArea(of: toolbar)

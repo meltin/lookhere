@@ -372,3 +372,28 @@ private extension HorizontalAlignment {
     }
     static let tool = HorizontalAlignment(Tool.self)
 }
+
+/// ボタンに乗せたときの説明。名前と、キーの形で囲んだショートカット
+struct ToolTipView: View {
+    let name: String
+    let key: String?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(name)
+            if let key {
+                Text(key)
+                    .frame(minWidth: 10)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 1)
+                    .background(.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            }
+        }
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(.white)
+        .padding(.leading, 8)
+        .padding(.trailing, key == nil ? 8 : 5)
+        .padding(.vertical, 5)
+        .background(Color(white: 0.1).opacity(0.92), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+    }
+}
