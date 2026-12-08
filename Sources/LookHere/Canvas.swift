@@ -409,19 +409,23 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         }
         all.forEach { draw($0, now: now) }
         if let index = selected, strokes.indices.contains(index) {
-            let outline = NSBezierPath(roundedRect: frame(of: strokes[index]).insetBy(dx: -4, dy: -4), xRadius: 4, yRadius: 4)
-            outline.setLineDash([4, 3], count: 2, phase: 0)
-            outline.lineWidth = 1
-            NSColor.white.setStroke()
+            // 枠は、つまみのある四隅を通る細い実線。つまみのないもの（テキスト・番号）は、少し外側を囲む
+            let box = handleBox(of: strokes[index])
+            let accent = NSColor(srgbRed: 0.04, green: 0.52, blue: 1, alpha: 1)
+            let outline = NSBezierPath(rect: box ?? frame(of: strokes[index]).insetBy(dx: -4, dy: -4))
+            outline.lineWidth = 1.5
+            accent.setStroke()
             outline.stroke()
-            outline.setLineDash([4, 3], count: 2, phase: 3.5)
-            NSColor.systemBlue.setStroke()
-            outline.stroke()
-            // 大きさを変えるつまみ
-            (handleBox(of: strokes[index]).map(corners(of:)) ?? []).forEach { corner in
-                let knob = NSBezierPath(rect: NSRect(x: corner.x - 4, y: corner.y - 4, width: 8, height: 8))
+            // 大きさを変えるつまみ。白い丸に、枠と同じ色の縁
+            let shadow = NSShadow()
+            (shadow.shadowColor, shadow.shadowBlurRadius, shadow.shadowOffset) = (NSColor.black.withAlphaComponent(0.3), 2, NSSize(width: 0, height: -0.5))
+            (box.map(corners(of:)) ?? []).forEach { corner in
+                let knob = NSBezierPath(ovalIn: NSRect(x: corner.x - 4.5, y: corner.y - 4.5, width: 9, height: 9))
+                NSGraphicsContext.saveGraphicsState()
+                shadow.set()
                 NSColor.white.setFill()
                 knob.fill()
+                NSGraphicsContext.restoreGraphicsState()
                 knob.lineWidth = 1.5
                 knob.stroke()
             }
