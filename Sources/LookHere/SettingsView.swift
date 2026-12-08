@@ -5,14 +5,65 @@ struct SettingsView: View {
     let onCheckForUpdates: () -> Void
     @State private var hotkeyDraft = ""
 
+    @State private var page = Page.general
+
+    // 左の一覧で切り替えるページ
+    private enum Page: String, CaseIterable, Identifiable {
+        case general = "一般", drawing = "描画", cursor = "カーソル強調", about = "情報"
+
+        var id: String { rawValue }
+        var symbol: String {
+            switch self {
+            case .general: "gearshape"
+            case .drawing: "pencil.tip"
+            case .cursor: "cursorarrow.rays"
+            case .about: "info.circle"
+            }
+        }
+    }
+
     var body: some View {
-        Form {
+        HStack(spacing: 0) {
+            List(Page.allCases, selection: $page) { Label($0.rawValue, systemImage: $0.symbol).tag($0) }
+                .listStyle(.sidebar)
+                .frame(width: 170)
+            Divider()
+            Form { content }
+                .formStyle(.grouped)
+        }
+        // ページを替えても窓の大きさは変えない
+        .frame(width: 640, height: 380)
+        .onAppear { hotkeyDraft = store.config.hotkey }
+        .onChange(of: store.config.hotkey) { _, new in hotkeyDraft = new }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch page {
+        case .general:
             Section("ツールバー") {
                 Picker("位置", selection: $store.config.toolbarEdge) {
                     ForEach(ToolbarEdge.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
                 .pickerStyle(.segmented)
+                Picker("最初に選ぶツール", selection: $store.config.defaultTool) {
+                    ForEach(Tool.allCases.filter { $0 != .capture }) { tool in
+                        Text(tool.label.components(separatedBy: " (")[0]).tag(tool.rawValue)
+                    }
+                }
             }
+            Section {
+                TextField("出し入れ", text: $hotkeyDraft)
+                    .onSubmit { if parseHotkey(hotkeyDraft) != nil { store.config.hotkey = hotkeyDraft } }
+                if parseHotkey(hotkeyDraft) == nil {
+                    Text("読めない書き方です。修飾キー（cmd / ctrl / option / shift）と、英数字・tab・space のどれかを + でつなぎます。")
+                        .font(.footnote).foregroundStyle(.red)
+                }
+            } header: {
+                Text("ショートカット")
+            } footer: {
+                Text("例: option+tab、ctrl+shift+d。Return で反映します。")
+            }
+        case .drawing:
             Section("線") {
                 ColorPicker("ペンと図形の色", selection: color(\.strokeColor), supportsOpacity: false)
                 LabeledContent("太さ") {
@@ -21,14 +72,8 @@ struct SettingsView: View {
                 }
                 ColorPicker("蛍光ペンの色", selection: color(\.highlighterColor), supportsOpacity: false)
             }
-            Section("ツール") {
-                Picker("最初に選ぶツール", selection: $store.config.defaultTool) {
-                    ForEach(Tool.allCases.filter { $0 != .capture }) { tool in
-                        Text(tool.label.components(separatedBy: " (")[0]).tag(tool.rawValue)
-                    }
-                }
-            }
-            Section("カーソル強調") {
+        case .cursor:
+            Section {
                 Toggle("起動時に表示する", isOn: $store.config.cursorHighlight.enabled)
                 Picker("形", selection: $store.config.cursorHighlight.style) {
                     Text("輪").tag(Config.CursorHighlight.Style.ring)
@@ -43,35 +88,17 @@ struct SettingsView: View {
                 }
                 Toggle("クリックした場所に波紋を出す", isOn: $store.config.cursorHighlight.clickRipple)
             }
+        case .about:
             Section {
-                TextField("出し入れ", text: $hotkeyDraft)
-                    .onSubmit { if parseHotkey(hotkeyDraft) != nil { store.config.hotkey = hotkeyDraft } }
-                if parseHotkey(hotkeyDraft) == nil {
-                    Text("読めない書き方です。修飾キー（cmd / ctrl / option / shift）と、英数字・tab・space のどれかを + でつなぎます。")
-                        .font(.footnote).foregroundStyle(.red)
-                }
-            } header: {
-                Text("ショートカット")
-            } footer: {
-                Text("例: option+tab、ctrl+shift+d。Return で反映します。")
-            }
-            Section("アップデート") {
                 LabeledContent("バージョン \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "-")") {
                     Button("アップデートを確認…", action: onCheckForUpdates)
                 }
-            }
-            Section {
                 LabeledContent("設定ファイル", value: store.url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
                 if let error = store.fileError {
                     Text(error).font(.footnote).foregroundStyle(.red)
                 }
             }
         }
-        .formStyle(.grouped)
-        .frame(width: 440)
-        .fixedSize(horizontal: false, vertical: true)
-        .onAppear { hotkeyDraft = store.config.hotkey }
-        .onChange(of: store.config.hotkey) { _, new in hotkeyDraft = new }
     }
 
     // 設定ファイルには "#RRGGBB" で持ち、画面では色として見せる

@@ -5,6 +5,13 @@ import CoreImage
 import ScreenCaptureKit
 import SwiftUI
 
+// 前面にいないアプリは、そのままではカーソルの形を変えられない。macOS の非公開の設定で、裏からでも変えられるようにする。
+// 描画面はマウスを素通しにしている（スクロールを下のアプリへ通すため）ので、公開されている方法では形を決められない。
+// 将来この設定が効かなくなっても、カーソルが下のアプリのままになるだけで、ほかは動く
+@_silgen_name("_CGSDefaultConnection") private func _CGSDefaultConnection() -> Int32
+@_silgen_name("CGSSetConnectionProperty")
+private func CGSSetConnectionProperty(_ connection: Int32, _ target: Int32, _ key: CFString, _ value: CFTypeRef) -> Int32
+
 final class ToolbarHostingView: NSHostingView<ToolbarView> {
     // アプリが手前にいなくても、最初のクリックでボタンを押せるようにする
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -41,6 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMainMenu()
+        _ = CGSSetConnectionProperty(_CGSDefaultConnection(), _CGSDefaultConnection(), "SetsCursorInBackground" as CFString, kCFBooleanTrue)
         ring = makeRing()
         ripple = makeRing()
         toolbar = makeToolbar()
@@ -178,7 +186,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func mouseMoved(isClick: Bool) {
         moveRing()
         updateCaptureHover()
+        updateCursor()
         if isClick { showRipple() }
+    }
+
+    /// 描画面の上では、ツールに合ったカーソルにする。下のアプリも自分のカーソルに変えてくるので、動くたびに上書きする
+    private func updateCursor(at location: NSPoint? = nil) {
+        guard let canvas, let canvasView, let toolbar, canvas.isVisible else { return }
+        let p = location ?? NSEvent.mouseLocation
+        guard canvas.frame.contains(p) else { return }
+        let inCanvas = CGPoint(x: p.x - canvas.frame.minX, y: p.y - canvas.frame.minY)
+        (toolbarArea(of: toolbar).contains(p) ? NSCursor.arrow : canvasView.cursor(at: inCanvas)).set()
     }
 
     /// クリックした場所から広がって消える波紋。線を描くクリックはタップが横取りするので、タップからも呼ぶ
@@ -405,6 +423,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             canvasView.reset() // 閉じたら描いたものは捨てる
             if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
             isTapDrawing = false
+            NSCursor.arrow.set()
         } else if let screen = cursorScreen {
             // タップが使えれば窓はマウス素通しにして、スクロールを下のアプリへ通す。
             // 使えなければ窓が直接マウスを受ける（描けるが、スクロールは通らない）
@@ -482,15 +501,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard isTapDrawing else { return false }
             canvas.makeKey() // 別の画面をクリックしたあとでも、1文字キーが届くように戻す
             canvasView.begin(at: inCanvas)
+            updateCursor(at: point)
             showRipple(at: point)
         case .leftMouseDragged:
             guard isTapDrawing else { return false }
             canvasView.drag(to: inCanvas, constrained: isShift)
             moveRing(to: point)
+            updateCursor(at: point)
         case .leftMouseUp:
             guard isTapDrawing else { return false }
             isTapDrawing = false
             canvasView.end()
+            updateCursor(at: point)
         default:
             return false
         }

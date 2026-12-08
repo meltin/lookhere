@@ -180,6 +180,10 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
 
         view.begin(at: CGPoint(x: 50, y: 50))
         view.end()
+        // カーソルは、選んだものの上では手、つまみの上では大きさを変える形、何もない場所では矢印
+        #expect(view.cursor(at: CGPoint(x: 50, y: 20)) == .openHand)
+        #expect(view.cursor(at: CGPoint(x: 80, y: 80)) == .frameResize(position: .topRight, directions: .all))
+        #expect(view.cursor(at: CGPoint(x: 150, y: 150)) == .arrow)
         // 右上のつまみを引くと、左下の角を軸に大きくなる
         view.begin(at: CGPoint(x: 80, y: 80))
         view.drag(to: CGPoint(x: 140, y: 110))

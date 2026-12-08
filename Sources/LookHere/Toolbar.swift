@@ -308,7 +308,7 @@ struct ToolbarView: View {
 
     private var separator: some View {
         Rectangle()
-            .fill(.primary.opacity(0.15))
+            .fill(.primary.opacity(0.35))
             .frame(width: isVertical ? 18 : 1, height: isVertical ? 1 : 18)
             .padding(4)
     }

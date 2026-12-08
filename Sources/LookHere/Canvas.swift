@@ -60,7 +60,34 @@ final class CanvasView: NSView, NSTextFieldDelegate {
 
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
+
+    private static let accent = NSColor(srgbRed: 0.04, green: 0.52, blue: 1, alpha: 1)
+    // 四角・ぼかし・スポットライトで揃える角の丸み
+    private static let cornerRadius: CGFloat = 8
+
+    /// その場所で出すカーソル。ツールと、マウスの下にあるものに合わせる
+    func cursor(at point: CGPoint) -> NSCursor {
+        switch model.tool {
+        case .text:
+            return .iBeam
+        case .select:
+            if let grab { return grab.resize.map { resizeCursor(corner: $0.corner, anchor: $0.anchor) } ?? .closedHand }
+            if let index = selected, strokes.indices.contains(index), let box = handleBox(of: strokes[index]),
+               let corner = corners(of: box).first(where: { hypot($0.x - point.x, $0.y - point.y) <= 8 }) {
+                return resizeCursor(corner: corner, anchor: CGPoint(x: box.minX + box.maxX - corner.x, y: box.minY + box.maxY - corner.y))
+            }
+            return strokes.contains { hit($0, at: point) } ? .openHand : .arrow
+        case .capture where model.capturesWindow:
+            return .arrow
+        default:
+            return .crosshair
+        }
+    }
+
+    private func resizeCursor(corner: CGPoint, anchor: CGPoint) -> NSCursor {
+        let (isLeft, isTop) = (corner.x < anchor.x, corner.y > anchor.y)
+        return .frameResize(position: isTop ? (isLeft ? .topLeft : .topRight) : (isLeft ? .bottomLeft : .bottomRight), directions: .all)
+    }
 
     // MARK: 一覧の更新
 
@@ -141,6 +168,8 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             if tool != .select { selected = nil }
             model.select(tool)
             redraw()
+            // マウスを動かす前から、選んだツールのカーソルにする
+            if let window { cursor(at: convert(window.mouseLocationOutsideOfEventStream, from: nil)).set() }
         }
     }
 
@@ -352,10 +381,23 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         field.usesSingleLineMode = false
         field.delegate = self
         let height = field.fittingSize.height
-        field.frame = NSRect(x: point.x, y: point.y - height / 2, width: max(bounds.maxX - point.x - 8, 80), height: height)
+        field.frame = NSRect(x: point.x, y: point.y - height / 2, width: 0, height: height)
         addSubview(field)
         textField = field
+        fitText()
         window?.makeFirstResponder(field)
+    }
+
+    /// 入力欄を、打った文字の大きさに合わせる（上の端と左の端はそのまま）。周りの枠もこの大きさで描く
+    private func fitText() {
+        guard let field = textField, let font = field.font else { return }
+        let lines = (field.currentEditor()?.string ?? field.stringValue).components(separatedBy: "\n")
+        let widest = lines.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+        // 次の 1 文字と変換中の文字が折り返さないよう、幅に余裕を持たせる
+        let width = min(widest + font.pointSize * 2, max(bounds.maxX - field.frame.minX - 8, 80))
+        let height = NSLayoutManager().defaultLineHeight(for: font) * CGFloat(lines.count) + 4
+        field.frame = NSRect(x: field.frame.minX, y: field.frame.maxY - height, width: width, height: height)
+        ink.needsDisplay = true
     }
 
     private func finishText() {
@@ -369,17 +411,18 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         placed.points = [CGPoint(x: field.frame.minX + 2, y: field.frame.maxY - size.height)]
         field.removeFromSuperview()
         window?.makeFirstResponder(self)
+        ink.needsDisplay = true // 入力欄の枠を消す
         if !field.stringValue.isEmpty { commit(strokes + [placed]) }
     }
 
     func controlTextDidEndEditing(_ notification: Notification) { finishText() }
+    func controlTextDidChange(_ notification: Notification) { fitText() }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         if selector == #selector(NSResponder.insertNewline(_:)) {
             // Return は改行。行が増えた分、入力欄を上の端はそのままに下へ伸ばす
             textView.insertNewlineIgnoringFieldEditor(nil)
-            let height = control.frame.height + NSLayoutManager().defaultLineHeight(for: control.font ?? font(width: 1))
-            control.frame = NSRect(x: control.frame.minX, y: control.frame.maxY - height, width: control.frame.width, height: height)
+            fitText()
             return true
         }
         guard selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
@@ -402,38 +445,48 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         let spots = all.filter { $0.tool == .spotlight }.compactMap(rect(of:))
         if !spots.isEmpty {
             let dim = NSBezierPath(rect: bounds)
-            spots.forEach { dim.append(NSBezierPath(roundedRect: $0, xRadius: 8, yRadius: 8)) }
+            spots.forEach { dim.append(NSBezierPath(roundedRect: $0, xRadius: Self.cornerRadius, yRadius: Self.cornerRadius)) }
             dim.windingRule = .evenOdd
             NSColor(white: 0, alpha: 0.55).setFill()
             dim.fill()
         }
         all.forEach { draw($0, now: now) }
         if let index = selected, strokes.indices.contains(index) {
-            // 枠は、つまみのある四隅を通る細い実線。つまみのないもの（テキスト・番号）は、少し外側を囲む
+            // 枠は、つまみのある四隅を通る実線。つまみのないもの（テキスト・番号）は、少し外側を囲む
             let box = handleBox(of: strokes[index])
-            let accent = NSColor(srgbRed: 0.04, green: 0.52, blue: 1, alpha: 1)
             let outline = NSBezierPath(rect: box ?? frame(of: strokes[index]).insetBy(dx: -4, dy: -4))
-            outline.lineWidth = 1.5
-            accent.setStroke()
+            outline.lineWidth = 2.5
+            Self.accent.setStroke()
             outline.stroke()
             // 大きさを変えるつまみ。白い丸に、枠と同じ色の縁
             let shadow = NSShadow()
             (shadow.shadowColor, shadow.shadowBlurRadius, shadow.shadowOffset) = (NSColor.black.withAlphaComponent(0.3), 2, NSSize(width: 0, height: -0.5))
             (box.map(corners(of:)) ?? []).forEach { corner in
-                let knob = NSBezierPath(ovalIn: NSRect(x: corner.x - 4.5, y: corner.y - 4.5, width: 9, height: 9))
+                let knob = NSBezierPath(ovalIn: NSRect(x: corner.x - 5.5, y: corner.y - 5.5, width: 11, height: 11))
                 NSGraphicsContext.saveGraphicsState()
                 shadow.set()
                 NSColor.white.setFill()
                 knob.fill()
                 NSGraphicsContext.restoreGraphicsState()
-                knob.lineWidth = 1.5
+                knob.lineWidth = 2.5
                 knob.stroke()
             }
         }
+        // 引いている途中のぼかしと、打っている途中の文字は、枠で場所を見せる（描き終えたら消えるので、撮影や共有には残らない）
+        let editing = current.flatMap { $0.tool == .mosaic ? rect(of: $0) : nil } ?? textField?.frame.insetBy(dx: -5, dy: -3)
+        if let editing {
+            let outline = NSBezierPath(roundedRect: editing, xRadius: Self.cornerRadius, yRadius: Self.cornerRadius)
+            outline.lineWidth = 2
+            Self.accent.setStroke()
+            outline.stroke()
+        }
         if let hoverRect {
+            // 撮るウィンドウは、薄い塗りと枠で示す
             let outline = NSBezierPath(rect: hoverRect.insetBy(dx: 1.5, dy: 1.5))
             outline.lineWidth = 3
-            NSColor.systemBlue.setStroke()
+            Self.accent.withAlphaComponent(0.18).setFill()
+            outline.fill()
+            Self.accent.setStroke()
             outline.stroke()
         }
         scheduleFadeTickIfNeeded()
@@ -472,7 +525,11 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             path.fill()
         case .rectangle, .ellipse:
             guard let rect = rect(of: stroke) else { return }
-            if stroke.tool == .rectangle { path.appendRect(rect) } else { path.appendOval(in: rect) }
+            if stroke.tool == .rectangle {
+                path.appendRoundedRect(rect, xRadius: Self.cornerRadius, yRadius: Self.cornerRadius)
+            } else {
+                path.appendOval(in: rect)
+            }
             if stroke.isFilled { path.fill() }
         case .counter:
             // 太さに合わせて大きくなる丸に、白い数字を入れる
@@ -489,18 +546,28 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             attributed(stroke, alpha: 1).draw(at: first)
             return
         case .capture:
-            // 撮る範囲の枠。ウィンドウを撮るときは出さない
+            // 撮る範囲の外を暗くし、枠と大きさを出す。ウィンドウを撮るときは出さない
             guard !model.capturesWindow, let rect = rect(of: stroke) else { return }
+            let dim = NSBezierPath(rect: bounds)
+            dim.appendRect(rect)
+            dim.windingRule = .evenOdd
+            NSColor(white: 0, alpha: 0.4).setFill()
+            dim.fill()
             let outline = NSBezierPath(rect: rect)
-            outline.setLineDash([6, 4], count: 2, phase: 0)
-            outline.lineWidth = 1
+            outline.lineWidth = 1.5
             NSColor.white.setStroke()
             outline.stroke()
+            let size = NSAttributedString(string: " \(Int(rect.width)) × \(Int(rect.height)) ", attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium),
+                .foregroundColor: NSColor.white, .backgroundColor: NSColor(white: 0, alpha: 0.7),
+            ])
+            // 範囲の下に出す。画面の下の端では、範囲の中に入れる
+            size.draw(at: NSPoint(x: rect.minX, y: rect.minY > 24 ? rect.minY - 20 : rect.minY + 6))
             return
         case .mosaic:
             guard let rect = rect(of: stroke), let context = NSGraphicsContext.current?.cgContext else { return }
             context.saveGState()
-            context.clip(to: rect)
+            NSBezierPath(roundedRect: rect, xRadius: Self.cornerRadius, yRadius: Self.cornerRadius).addClip()
             // 強さを変えた直後は、その強さの画像がまだない。届くまで、ほかの強さの画像で隠す
             if let backdrop = backdrops[stroke.mosaic] ?? backdrops.values.first {
                 context.draw(backdrop, in: bounds)
