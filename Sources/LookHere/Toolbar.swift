@@ -94,7 +94,10 @@ final class ToolbarModel {
     var showsHighlightOptions = false
     /// 帯が実際に見えているか。選択ツールでは、何かを選んでいる間だけ出す（選んだものに合う中身になる）
     var optionsVisible: Bool {
-        tool == .select && !showsHighlightOptions ? selectedKind != nil : showsOptions
+        if showsHighlightOptions { return showsOptions }
+        // スポットライトには、変えられるものがない
+        guard let kind = tool == .select ? selectedKind : tool, kind != .spotlight else { return false }
+        return tool == .select || showsOptions
     }
     // 矢印の三角を付ける端
     var arrowStartHead = false
@@ -201,6 +204,15 @@ struct ToolbarView: View {
                 ToolButton(symbol: "rectangle.dashed", label: "ドラッグした範囲を撮る", isSelected: !model.capturesWindow, size: Self.optionSize) { model.capturesWindow = false }
                 ToolButton(symbol: "macwindow", label: "クリックしたウィンドウを撮る", isSelected: model.capturesWindow, size: Self.optionSize) { model.capturesWindow = true }
                 ToolButton(symbol: "display", label: "画面全体を撮る", size: Self.optionSize, action: onCaptureScreen)
+            } else if kind == .mosaic, !model.showsHighlightOptions {
+                // ぼかしに色はない。見た目と強さだけを選ぶ
+                let style = store.config.mosaicStyle
+                ToolButton(symbol: "drop", label: "ぼかし", isSelected: style == .blur, size: Self.optionSize) { store.config.mosaicStyle = .blur }
+                ToolButton(symbol: "square.grid.3x3.fill", label: "モザイク", isSelected: style == .pixel, size: Self.optionSize) { store.config.mosaicStyle = .pixel }
+                separator
+                WidthSlider(value: $store.config.mosaicStrength)
+                    .frame(width: isVertical ? Self.optionSize : 96, height: isVertical ? 96 : Self.optionSize)
+                    .accessibilityLabel("強さ")
             } else {
             ForEach(Self.swatches, id: \.self) { hex in
                 let isSelected = store.config[keyPath: key].uppercased() == hex

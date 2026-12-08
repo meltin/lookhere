@@ -11,6 +11,13 @@ struct Config: Codable, Equatable {
     var hotkey = "option+tab"
     /// ツールバーを出したときに選ぶツール（Tool の名前。知らない名前ならペン）
     var defaultTool = "pen"
+    /// ぼかしの見た目（blur はぼかし、pixel はモザイク）と強さ。描いてあるぼかしすべてに効く
+    var mosaicStyle = MosaicStyle.blur
+    var mosaicStrength = 8.0
+
+    enum MosaicStyle: String, Codable {
+        case blur, pixel
+    }
 
     struct CursorHighlight: Codable, Equatable {
         var enabled = false
@@ -50,10 +57,13 @@ struct Config: Codable, Equatable {
         cursorHighlight = try values.decodeIfPresent(CursorHighlight.self, forKey: .cursorHighlight) ?? defaults.cursorHighlight
         hotkey = try values.decodeIfPresent(String.self, forKey: .hotkey) ?? defaults.hotkey
         defaultTool = try values.decodeIfPresent(String.self, forKey: .defaultTool) ?? defaults.defaultTool
+        mosaicStyle = try values.decodeIfPresent(MosaicStyle.self, forKey: .mosaicStyle) ?? defaults.mosaicStyle
+        mosaicStrength = try values.decodeIfPresent(Double.self, forKey: .mosaicStrength) ?? defaults.mosaicStrength
     }
 
     // 手で書かれた値をそのまま信用しない。使う直前に範囲へ収める
     var clampedStrokeWidth: CGFloat { min(max(strokeWidth, 1), 20) }
+    var clampedMosaicStrength: CGFloat { min(max(mosaicStrength, 1), 20) }
     var clampedRingSize: CGFloat { min(max(cursorHighlight.size, 32), 200) }
 }
 

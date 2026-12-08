@@ -18,6 +18,8 @@ import Testing
     config.strokeWidth = 9
     config.cursorHighlight.style = .disc
     config.defaultTool = "select"
+    config.mosaicStyle = .pixel
+    config.mosaicStrength = 12
     config.cursorHighlight.clickRipple = true
     #expect(try JSONDecoder().decode(Config.self, from: JSONEncoder().encode(config)) == config)
 }

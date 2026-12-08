@@ -109,6 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 wave.opacity = 0
             }
         }
+        backdrop?.setStyle(config.mosaicStyle, strength: config.clampedMosaicStrength)
         // ツールバーのボタンで切り替えた状態を、関係ない設定の変更で戻さない
         if old?.cursorHighlight.enabled != config.cursorHighlight.enabled {
             setCursorHighlight(config.cursorHighlight.enabled)
@@ -537,6 +538,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard backdrop == nil, let screen = canvas?.screen,
               let displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { return }
         let output = BackdropStream { [weak self] in if self?.backdrop != nil { self?.canvasView?.backdrop = $0 } }
+        output.setStyle(store.config.mosaicStyle, strength: store.config.clampedMosaicStrength)
         backdrop = output
         let size = screen.frame.size
         backdropTask = Task {
@@ -673,6 +675,20 @@ final class BackdropStream: NSObject, SCStreamOutput, @unchecked Sendable {
     var stream: SCStream?
     private let context = CIContext()
     private let onFrame: @MainActor (CGImage) -> Void
+    // 見た目と強さ（pt）。映像を受け取るスレッドから読むので、鍵をかける
+    private let lock = NSLock()
+    private var look = (style: Config.MosaicStyle.blur, strength: CGFloat(8))
+
+    private var last: CIImage?
+
+    func setStyle(_ style: Config.MosaicStyle, strength: CGFloat) {
+        let image = lock.withLock {
+            look = (style, strength)
+            return last
+        }
+        // 画面が止まっていると次のコマが来ないので、最後のコマを描き直す
+        if let image { DispatchQueue.global(qos: .userInteractive).async { self.render(image) } }
+    }
 
     init(onFrame: @escaping @MainActor (CGImage) -> Void) { self.onFrame = onFrame }
 
@@ -680,8 +696,19 @@ final class BackdropStream: NSObject, SCStreamOutput, @unchecked Sendable {
         // 画面が変わっていないコマには、画像が付かない
         guard type == .screen, let buffer = sampleBuffer.imageBuffer else { return }
         let image = CIImage(cvPixelBuffer: buffer)
-        let blurred = image.clampedToExtent().applyingGaussianBlur(sigma: 8 * Self.scale).cropped(to: image.extent)
-        guard let frame = context.createCGImage(blurred, from: image.extent) else { return }
+        lock.withLock { last = image }
+        render(image)
+    }
+
+    private func render(_ image: CIImage) {
+        let look = lock.withLock { self.look }
+        let hidden = switch look.style {
+        case .blur: image.clampedToExtent().applyingGaussianBlur(sigma: look.strength * Self.scale)
+        case .pixel: image.clampedToExtent().applyingFilter("CIPixellate", parameters: [
+                kCIInputScaleKey: look.strength * 2 * Self.scale, kCIInputCenterKey: CIVector(x: 0, y: 0),
+            ])
+        }
+        guard let frame = context.createCGImage(hidden, from: image.extent) else { return }
         DispatchQueue.main.async { self.onFrame(frame) }
     }
 }
