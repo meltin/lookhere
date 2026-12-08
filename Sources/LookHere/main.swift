@@ -30,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var didPromptAccessibility = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.mainMenu = makeMainMenu()
         ring = makeRing()
         toolbar = makeToolbar()
         canvas = makeCanvas()
@@ -163,6 +164,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         toolbar.setFrame(NSRect(origin: origin, size: size), display: true)
     }
 
+    // メニューバーには出ないが、設定の入力欄で ⌘X / ⌘C / ⌘V / ⌘A を効かせるために要る
+    private func makeMainMenu() -> NSMenu {
+        let edit = NSMenu(title: "編集")
+        edit.addItem(withTitle: "カット", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "コピー", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "ペースト", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "すべてを選択", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let main = NSMenu()
+        main.addItem(withTitle: "編集", action: nil, keyEquivalent: "").submenu = edit
+        return main
+    }
+
     private func makeStatusItem() -> NSStatusItem {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.image = NSImage(systemSymbolName: "eye", accessibilityDescription: "LookHere")
@@ -278,7 +291,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .leftMouseDown:
             // 押した時点の判定を、離すまで保つ。ツールバーの上と別の画面は素通し
             let toolbarArea = toolbar.frame.insetBy(dx: ToolbarView.shadowInset, dy: ToolbarView.shadowInset)
-            isTapDrawing = canvas.frame.contains(point) && !toolbarArea.contains(point)
+            // 更新の案内など、自分のほかの窓の上も素通しにする（押せなくならないように）
+            let isOnOtherWindow = NSApp.windows.contains {
+                $0.isVisible && $0 !== canvas && $0 !== ring && $0 !== toolbar && $0.frame.contains(point)
+            }
+            isTapDrawing = canvas.frame.contains(point) && !toolbarArea.contains(point) && !isOnOtherWindow
             guard isTapDrawing else { return false }
             canvas.makeKey() // 別の画面をクリックしたあとでも、1文字キーが届くように戻す
             canvasView.begin(at: inCanvas)
