@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let overlayBehavior: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
     private let store = SettingsStore()
     private let model = ToolbarModel()
+    private let updater = Updater()
     private var applied: Config?
     private var applying: AnyCancellable?
     private var ring: NSWindow?
@@ -174,6 +175,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "ツールバーの位置", action: nil, keyEquivalent: "").submenu = edges
         edgeMenu = edges
         menu.addItem(withTitle: "設定…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        menu.addItem(withTitle: "アップデートを確認…", action: #selector(checkForUpdates), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "LookHere を終了", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = menu
@@ -183,6 +185,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func selectEdge(_ sender: NSMenuItem) {
         guard let edge = (sender.representedObject as? String).flatMap(ToolbarEdge.init) else { return }
         store.config.toolbarEdge = edge
+    }
+
+    @objc func checkForUpdates() {
+        if toolbar?.isVisible == true { toggleToolbar() }
+        updater.checkForUpdates()
     }
 
     @objc func openSettings() {
