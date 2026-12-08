@@ -2,17 +2,20 @@ import Carbon.HIToolbox
 import SwiftUI
 
 enum Tool: String, CaseIterable, Identifiable {
-    case pen, highlighter, fading, arrow, rectangle, ellipse, counter, spotlight
+    case select, pen, highlighter, fading, arrow, rectangle, ellipse, text, counter, mosaic, spotlight
 
     var id: String { rawValue }
 
     // 手描きの線。ツールバーではボタン 1 つにまとめ、種類は帯で選ぶ
     static let freehand: [Tool] = [.pen, .highlighter, .fading]
     // ツールバーでの並び。組の間に区切り線を入れる（図形／目印）
-    static let groups: [[Tool]] = [[.arrow, .rectangle, .ellipse], [.counter, .spotlight]]
+    static let groups: [[Tool]] = [[.arrow, .rectangle, .ellipse, .text], [.counter, .mosaic, .spotlight]]
 
     var symbol: String {
         switch self {
+        case .select: "cursorarrow"
+        case .text: "textformat"
+        case .mosaic: "checkerboard.rectangle"
         case .pen: "pencil"
         case .highlighter: "highlighter"
         case .fading: "scribble.variable"
@@ -26,6 +29,9 @@ enum Tool: String, CaseIterable, Identifiable {
 
     var keyCode: Int {
         switch self {
+        case .select: kVK_ANSI_V
+        case .text: kVK_ANSI_T
+        case .mosaic: kVK_ANSI_M
         case .pen: kVK_ANSI_P
         case .highlighter: kVK_ANSI_H
         case .fading: kVK_ANSI_F
@@ -39,6 +45,9 @@ enum Tool: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
+        case .select: "選択 (V)"
+        case .text: "テキスト (T)"
+        case .mosaic: "ぼかし (M)"
         case .pen: "ペン (P)"
         case .highlighter: "蛍光ペン (H)"
         case .fading: "自動で消える線 (F)"
@@ -51,7 +60,7 @@ enum Tool: String, CaseIterable, Identifiable {
     }
 
     /// 始点と終点の 2 点で決まる図形か（そうでなければ、通った点をすべて持つ線か、1 点の目印）
-    var isShape: Bool { [.arrow, .rectangle, .ellipse, .spotlight].contains(self) }
+    var isShape: Bool { [.arrow, .rectangle, .ellipse, .mosaic, .spotlight].contains(self) }
 }
 
 enum ToolbarEdge: String, CaseIterable, Codable {
@@ -180,6 +189,8 @@ struct ToolbarView: View {
     private var bar: some View {
         let layout = isVertical ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
         return layout {
+            ToolButton(symbol: Tool.select.symbol, label: Tool.select.label, isSelected: model.tool == .select) { model.pick(.select) }
+            separator
             ToolButton(symbol: model.lastFreehand.symbol, label: model.lastFreehand.label,
                        isSelected: Tool.freehand.contains(model.tool)) { model.pick(model.lastFreehand) }
             separator

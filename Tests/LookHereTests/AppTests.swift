@@ -150,6 +150,45 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
     }
 }
 
+@MainActor @Test func selectingMovesRestylesAndDeletesAStroke() async throws {
+    try await withTemporaryStore { store in
+        let model = ToolbarModel()
+        let (view, window) = makeCanvas(store: store, model: model)
+        model.tool = .rectangle
+        view.begin(at: CGPoint(x: 20, y: 20))
+        view.drag(to: CGPoint(x: 80, y: 80))
+        view.end()
+
+        model.tool = .select
+        view.begin(at: CGPoint(x: 150, y: 150)) // 何もない場所
+        #expect(view.selected == nil)
+        view.begin(at: CGPoint(x: 50, y: 50))
+        #expect(view.selected == 0)
+        view.drag(to: CGPoint(x: 60, y: 70))
+        view.end()
+        #expect(view.strokes[0].points == [CGPoint(x: 30, y: 40), CGPoint(x: 90, y: 100)])
+
+        store.config.strokeWidth = 12 // 帯で太さを変えると、選んだものに反映される
+        #expect(view.strokes[0].width == 12)
+        view.undo()
+        #expect(view.strokes[0].width == 4)
+        view.undo() // 動かす前に戻る
+        #expect(view.strokes[0].points == [CGPoint(x: 20, y: 20), CGPoint(x: 80, y: 80)])
+
+        view.begin(at: CGPoint(x: 50, y: 50))
+        view.end()
+        view.keyDown(with: try key(kVK_Delete))
+        #expect(view.strokes.isEmpty)
+        _ = window
+    }
+}
+
+@Test func distanceToPolylineUsesTheNearestSegment() {
+    let line = [CGPoint.zero, CGPoint(x: 10, y: 0), CGPoint(x: 10, y: 10)]
+    #expect(distance(from: CGPoint(x: 5, y: 3), toPolyline: line) == 3)
+    #expect(distance(from: CGPoint(x: 14, y: 13), toPolyline: line) == 5)
+}
+
 @MainActor @Test func singleKeysSwitchToolsAndEscapeCloses() async throws {
     try await withTemporaryStore { store in
         let model = ToolbarModel()

@@ -4,12 +4,14 @@ struct Stroke {
     let tool: Tool
     var points: [CGPoint]
     // 描き始めたときの設定を持つ。あとで設定を変えても、描いた線は変わらない
-    let color: NSColor
-    let width: CGFloat
+    var color: NSColor
+    var width: CGFloat
     // 四角と楕円を塗りつぶすか
     var isFilled = false
     // 番号の目印に書く数
     var number = 0
+    // テキストの中身
+    var text = ""
     // 矢印の三角を付ける端
     var startHead = false
     var endHead = false
@@ -26,9 +28,9 @@ func cocoaPoint(fromTap point: CGPoint, primaryHeight: CGFloat) -> CGPoint {
 func constrainedPoint(tool: Tool, start: CGPoint, point: CGPoint) -> CGPoint {
     let dx = point.x - start.x, dy = point.y - start.y
     switch tool {
-    case .counter:
+    case .counter, .select, .text:
         return point
-    case .rectangle, .ellipse, .spotlight:
+    case .rectangle, .ellipse, .spotlight, .mosaic:
         let side = max(abs(dx), abs(dy))
         return CGPoint(x: start.x + (dx < 0 ? -side : side), y: start.y + (dy < 0 ? -side : side))
     case .pen, .highlighter, .fading, .arrow:
@@ -58,6 +60,17 @@ func arrowOutline(from start: CGPoint, to end: CGPoint, width: CGFloat, startHea
         (startHead ? [(0, 0), (headLength, headHalf), (headLength, shaftHalf)] : [(0, startHalf)])
         + (endHead ? [(length - headLength, shaftHalf), (length - headLength, headHalf), (length, 0)] : [(length, endHalf)])
     return side.map { point($0.0, $0.1) } + side.reversed().map { point($0.0, -$0.1) }
+}
+
+/// 点から折れ線までの最短距離。線や矢印をクリックで選ぶときの当たり判定に使う
+func distance(from point: CGPoint, toPolyline points: [CGPoint]) -> CGFloat {
+    guard let first = points.first else { return .infinity }
+    return zip(points, points.dropFirst()).map { a, b -> CGFloat in
+        let dx = b.x - a.x, dy = b.y - a.y
+        let lengthSquared = dx * dx + dy * dy
+        let t = lengthSquared == 0 ? 0 : min(max(((point.x - a.x) * dx + (point.y - a.y) * dy) / lengthSquared, 0), 1)
+        return hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy))
+    }.min() ?? hypot(point.x - first.x, point.y - first.y)
 }
 
 /// 自動で消える線の不透明度。描き終えて 1.5 秒はそのまま、そこから 0.5 秒で消える
