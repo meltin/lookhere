@@ -37,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var toolTip: NSPanel?
     private var toolTipTask: Task<Void, Never>?
     private var backdropTask: Task<Void, Never>?
+    private var backdrop: BackdropStream?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMainMenu()
@@ -58,10 +59,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 let isClick = event.type == .leftMouseDown
                 MainActor.assumeIsolated { self?.mouseMoved(isClick: isClick) }
                 return event
-            },
-            // 下のアプリがスクロールしたら、ぼかしの中身を撮り直す
-            NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel) { [weak self] _ in
-                MainActor.assumeIsolated { if self?.canvasView?.hasMosaic == true { self?.refreshBackdrop(after: .milliseconds(150)) } }
             },
         ]
 
@@ -268,6 +265,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.collectionBehavior = overlayBehavior
         let view = CanvasView(store: store, model: model, onSettings: { [weak self] in self?.openSettings() }, onClose: { [weak self] in self?.toggleToolbar() },
                               onCapture: { [weak self] in self?.capture($0) })
+        view.onMosaicChange = { [weak self] in self?.setBackdrop($0) }
         panel.contentView = view
         canvasView = view
         return panel
@@ -483,7 +481,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             isTapDrawing = canvas.frame.contains(point) && !toolbarArea.contains(point) && !isOnOtherWindow && !isUnderAnotherApp
             guard isTapDrawing else { return false }
             canvas.makeKey() // 別の画面をクリックしたあとでも、1文字キーが届くように戻す
-            if model.tool == .mosaic { refreshBackdrop() }
             canvasView.begin(at: inCanvas)
             showRipple(at: point)
         case .leftMouseDragged:
@@ -526,32 +523,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// 描いた線ごと画面を撮って、クリップボードとデスクトップに保存する。`request` が nil なら画面全体。
     /// ツールバーは写さない。初回は macOS が「画面収録」の許可を求める
-    /// ぼかしに使う画像を撮り直す。LookHere の窓を除いた画面を撮り、全体をぼかして描画面に渡す。
-    /// 続けて呼ばれたら、最後の 1 回だけ撮る
-    private func refreshBackdrop(after delay: Duration = .zero) {
-        guard let screen = canvas?.screen,
-              let displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { return }
-        let (size, scale) = (screen.frame.size, screen.backingScaleFactor)
+    /// ぼかしに使う映像を流し始める・止める。LookHere の窓を除いた画面を映像として受け取り、
+    /// 1 コマずつぼかして描画面に渡す。ぼかしが 1 つでもある間だけ流す（その間、macOS が収録中の印を出す）
+    private func setBackdrop(_ isOn: Bool) {
         backdropTask?.cancel()
+        guard isOn else {
+            let old = backdrop?.stream
+            backdrop = nil
+            canvasView?.backdrop = nil
+            Task { try? await old?.stopCapture() }
+            return
+        }
+        guard backdrop == nil, let screen = canvas?.screen,
+              let displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { return }
+        let output = BackdropStream { [weak self] in if self?.backdrop != nil { self?.canvasView?.backdrop = $0 } }
+        backdrop = output
+        let size = screen.frame.size
         backdropTask = Task {
             do {
-                try await Task.sleep(for: delay)
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
                 guard let display = content.displays.first(where: { $0.displayID == displayID }) else { return }
                 let configuration = SCStreamConfiguration()
-                configuration.width = Int(size.width * scale)
-                configuration.height = Int(size.height * scale)
+                // ぼかすので細かさは要らない。半分の大きさで受け取って軽くする
+                configuration.width = Int(size.width * BackdropStream.scale)
+                configuration.height = Int(size.height * BackdropStream.scale)
                 configuration.showsCursor = false
+                configuration.minimumFrameInterval = CMTime(value: 1, timescale: 60)
+                configuration.pixelFormat = kCVPixelFormatType_32BGRA // 既定の形式のままだと、色が化ける
+                // 自分の窓を映像から除く。除けないと、ぼかしがぼかし自身を写して色が化けるので、そのときは流さない
                 let own = content.applications.filter { $0.processID == getpid() }
-                let filter = SCContentFilter(display: display, excludingApplications: own, exceptingWindows: [])
-                let image = CIImage(cgImage: try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration))
-                let blurred = image.clampedToExtent().applyingGaussianBlur(sigma: 8 * scale).cropped(to: image.extent)
-                guard !Task.isCancelled else { return }
-                canvasView?.backdrop = CIContext().createCGImage(blurred, from: image.extent)
-            } catch is CancellationError {
+                let ownWindows = content.windows.filter { $0.owningApplication?.processID == getpid() }
+                fputs("backdrop: own apps=\(own.count) windows=\(ownWindows.count)\n", stderr)
+                guard !own.isEmpty || !ownWindows.isEmpty else { return }
+                let filter = own.isEmpty
+                    ? SCContentFilter(display: display, excludingWindows: ownWindows)
+                    : SCContentFilter(display: display, excludingApplications: own, exceptingWindows: [])
+                let stream = SCStream(filter: filter, configuration: configuration, delegate: nil)
+                try stream.addStreamOutput(output, type: .screen, sampleHandlerQueue: DispatchQueue(label: "lookhere.backdrop"))
+                try await stream.startCapture()
+                // 始まるまでの間に止められていたら、すぐ止める
+                if backdrop === output { output.stream = stream } else { try? await stream.stopCapture() }
             } catch {
                 fputs("backdrop: \(error)\n", stderr)
                 CGRequestScreenCaptureAccess()
+                if backdrop === output { backdrop = nil }
             }
         }
     }
@@ -650,3 +665,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 let delegate = AppDelegate()
 NSApplication.shared.delegate = delegate
 NSApplication.shared.run()
+
+/// ぼかし用の映像を受け取り、1 コマずつぼかして渡す
+final class BackdropStream: NSObject, SCStreamOutput, @unchecked Sendable {
+    /// 画面の大きさ（pt）に対して、受け取る映像の大きさ
+    static let scale: CGFloat = 0.5
+    var stream: SCStream?
+    private let context = CIContext()
+    private let onFrame: @MainActor (CGImage) -> Void
+
+    init(onFrame: @escaping @MainActor (CGImage) -> Void) { self.onFrame = onFrame }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        // 画面が変わっていないコマには、画像が付かない
+        guard type == .screen, let buffer = sampleBuffer.imageBuffer else { return }
+        let image = CIImage(cvPixelBuffer: buffer)
+        let blurred = image.clampedToExtent().applyingGaussianBlur(sigma: 8 * Self.scale).cropped(to: image.extent)
+        guard let frame = context.createCGImage(blurred, from: image.extent) else { return }
+        DispatchQueue.main.async { self.onFrame(frame) }
+    }
+}

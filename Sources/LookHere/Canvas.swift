@@ -33,9 +33,11 @@ final class CanvasView: NSView, NSTextFieldDelegate {
 
     // 線はこの子ビューに描く。ぼかしの面をその下に挟むため
     private let ink = InkView()
-    /// 描画面の下にある画面を、全体ぼかした画像。ぼかしの四角は、これを切り抜いて描く（AppDelegate が撮って渡す）
+    /// 描画面の下にある画面を、全体ぼかした画像。ぼかしの四角は、これを切り抜いて描く（AppDelegate が映像から作って渡す）
     var backdrop: CGImage? { didSet { ink.needsDisplay = true } }
-    var hasMosaic: Bool { strokes.contains { $0.tool == .mosaic } }
+    /// ぼかしが 1 つでもあるか（描いている途中のものを含む）が変わったとき。映像を流し始める・止めるのに使う
+    var onMosaicChange: (Bool) -> Void = { _ in }
+    private var hasMosaic = false
     private var textField: NSTextField?
 
     init(store: SettingsStore, model: ToolbarModel, onSettings: @escaping () -> Void, onClose: @escaping () -> Void,
@@ -63,6 +65,11 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     // MARK: 一覧の更新
 
     private func redraw() {
+        let mosaic = (strokes + (current.map { [$0] } ?? [])).contains { $0.tool == .mosaic }
+        if mosaic != hasMosaic {
+            hasMosaic = mosaic
+            onMosaicChange(mosaic)
+        }
         ink.needsDisplay = true
         // ツールバーのボタンの見た目に使う。同じ値は書かない（書くたびにツールバーが描き直される）
         let kind = selected.flatMap { strokes.indices.contains($0) ? strokes[$0].tool : nil }
@@ -489,7 +496,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             if let backdrop {
                 context.draw(backdrop, in: bounds)
             } else {
-                // 画面をまだ撮れていない間と、画面収録の許可がないときは、灰色で隠す
+                // 映像がまだ届いていない間と、画面収録の許可がないときは、灰色で隠す
                 context.setFillColor(NSColor.gray.cgColor)
                 context.fill(rect)
             }
