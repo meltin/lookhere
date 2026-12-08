@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import Combine
+import ScreenCaptureKit
 import SwiftUI
 
 final class ToolbarHostingView: NSHostingView<ToolbarView> {
@@ -136,6 +137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             onUndo: { [weak self] in self?.canvasView?.undo() },
             onRedo: { [weak self] in self?.canvasView?.redo() },
             onClearAll: { [weak self] in self?.canvasView?.clearAll() },
+            onCaptureScreen: { [weak self] in self?.capture(nil) },
             onClose: { [weak self] in self?.toggleToolbar() }
         ))
         return panel
@@ -151,7 +153,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.acceptsMouseMovedEvents = true
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue - 1)
         panel.collectionBehavior = overlayBehavior
-        let view = CanvasView(store: store, model: model, onSettings: { [weak self] in self?.openSettings() }, onClose: { [weak self] in self?.toggleToolbar() })
+        let view = CanvasView(store: store, model: model, onSettings: { [weak self] in self?.openSettings() }, onClose: { [weak self] in self?.toggleToolbar() },
+                              onCapture: { [weak self] in self?.capture($0) })
         panel.contentView = view
         canvasView = view
         return panel
@@ -386,6 +389,64 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return false
         }
         return true
+    }
+
+    /// 描いた線ごと画面を撮って、クリップボードとデスクトップに保存する。`request` が nil なら画面全体。
+    /// ツールバーは写さない。初回は macOS が「画面収録」の許可を求める
+    private func capture(_ request: CaptureRequest?) {
+        guard let canvas, let toolbar, let screen = canvas.screen, let primary = NSScreen.screens.first,
+              let displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { return }
+        // 画面の中の四角（左上が原点）にそろえる
+        let origin = canvas.frame.origin
+        let area: CGRect
+        switch request {
+        case nil:
+            area = CGRect(origin: .zero, size: screen.frame.size)
+        case .area(let rect):
+            area = CGRect(x: rect.minX + origin.x - screen.frame.minX, y: screen.frame.maxY - (rect.maxY + origin.y),
+                          width: rect.width, height: rect.height)
+        case .window(let point):
+            // 手前から見て、その点にある最初のふつうの窓（ほかのアプリのもの）
+            let global = CGPoint(x: point.x + origin.x, y: primary.frame.height - (point.y + origin.y))
+            let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+            let frames = windows.compactMap { window -> CGRect? in
+                guard window[kCGWindowLayer as String] as? Int == 0, window[kCGWindowOwnerPID as String] as? pid_t != getpid(),
+                      let bounds = window[kCGWindowBounds as String] as? NSDictionary else { return nil }
+                return CGRect(dictionaryRepresentation: bounds)
+            }
+            guard let frame = frames.first(where: { $0.contains(global) }) else { return NSSound.beep() }
+            area = frame.offsetBy(dx: -screen.frame.minX, dy: -(primary.frame.height - screen.frame.maxY))
+                .intersection(CGRect(origin: .zero, size: screen.frame.size))
+        }
+        let toolbarID = CGWindowID(toolbar.windowNumber)
+        let scale = screen.backingScaleFactor
+        Task {
+            do {
+                try? await Task.sleep(for: .milliseconds(60)) // 範囲の枠が画面から消えるのを待つ
+                let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+                guard let display = content.displays.first(where: { $0.displayID == displayID }) else { return NSSound.beep() }
+                let configuration = SCStreamConfiguration()
+                configuration.sourceRect = area
+                configuration.width = Int(area.width * scale)
+                configuration.height = Int(area.height * scale)
+                configuration.showsCursor = false
+                let filter = SCContentFilter(display: display, excludingWindows: content.windows.filter { $0.windowID == toolbarID })
+                let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+                guard let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { return }
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setData(png, forType: .png)
+                let stamp = DateFormatter()
+                stamp.dateFormat = "yyyy-MM-dd HH.mm.ss"
+                let name = "LookHere \(stamp.string(from: Date())).png"
+                try png.write(to: FileManager.default.homeDirectoryForCurrentUser.appending(path: "Desktop/\(name)"))
+                NSSound(named: "Tink")?.play()
+            } catch {
+                // 許可がないときはここへ来る。macOS の案内を出す
+                fputs("capture: \(error)\n", stderr)
+                CGRequestScreenCaptureAccess()
+                NSSound.beep()
+            }
+        }
     }
 
     private func setCursorHighlight(_ isOn: Bool) {

@@ -2,7 +2,7 @@ import Carbon.HIToolbox
 import SwiftUI
 
 enum Tool: String, CaseIterable, Identifiable {
-    case select, pen, highlighter, fading, arrow, rectangle, ellipse, text, counter, mosaic, spotlight
+    case select, pen, highlighter, fading, arrow, rectangle, ellipse, text, counter, mosaic, spotlight, capture
 
     var id: String { rawValue }
 
@@ -14,6 +14,7 @@ enum Tool: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .select: "cursorarrow"
+        case .capture: "camera"
         case .text: "textformat"
         case .mosaic: "checkerboard.rectangle"
         case .pen: "pencil"
@@ -30,6 +31,7 @@ enum Tool: String, CaseIterable, Identifiable {
     var keyCode: Int {
         switch self {
         case .select: kVK_ANSI_V
+        case .capture: kVK_ANSI_C
         case .text: kVK_ANSI_T
         case .mosaic: kVK_ANSI_M
         case .pen: kVK_ANSI_P
@@ -46,6 +48,7 @@ enum Tool: String, CaseIterable, Identifiable {
     var label: String {
         switch self {
         case .select: "選択 (V)"
+        case .capture: "撮影して保存 (C)"
         case .text: "テキスト (T)"
         case .mosaic: "ぼかし (M)"
         case .pen: "ペン (P)"
@@ -60,7 +63,7 @@ enum Tool: String, CaseIterable, Identifiable {
     }
 
     /// 始点と終点の 2 点で決まる図形か（そうでなければ、通った点をすべて持つ線か、1 点の目印）
-    var isShape: Bool { [.arrow, .rectangle, .ellipse, .mosaic, .spotlight].contains(self) }
+    var isShape: Bool { [.arrow, .rectangle, .ellipse, .mosaic, .spotlight, .capture].contains(self) }
 }
 
 enum ToolbarEdge: String, CaseIterable, Codable {
@@ -90,6 +93,8 @@ final class ToolbarModel {
     var arrowEndHead = true
     // 四角と楕円を塗りつぶすか
     var fillsShapes = false
+    // 撮影で、ドラッグした範囲ではなく、クリックしたウィンドウを撮るか
+    var capturesWindow = false
 
     // 最後に使った手描きの線。ツールバーのペンのボタンは、これを選ぶ
     var lastFreehand: Tool = .pen
@@ -114,6 +119,7 @@ struct ToolbarView: View {
     let onUndo: () -> Void
     let onRedo: () -> Void
     let onClearAll: () -> Void
+    let onCaptureScreen: () -> Void
     let onClose: () -> Void
 
     // 影が切れないように、ガラスの外側へ取る余白。窓を置くときにもこの分を引く
@@ -146,6 +152,12 @@ struct ToolbarView: View {
         let key: WritableKeyPath<Config, String> = isHighlighter ? \.highlighterColor : \.strokeColor
         let layout = isVertical ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
         return layout {
+            if model.tool == .capture {
+                ToolButton(symbol: "rectangle.dashed", label: "ドラッグした範囲を撮る", isSelected: !model.capturesWindow) { model.capturesWindow = false }
+                ToolButton(symbol: "macwindow", label: "クリックしたウィンドウを撮る", isSelected: model.capturesWindow) { model.capturesWindow = true }
+                ToolButton(symbol: "display", label: "画面全体を撮る", action: onCaptureScreen)
+                Spacer(minLength: 0)
+            } else {
             ForEach(Self.swatches, id: \.self) { hex in
                 let isSelected = store.config[keyPath: key].uppercased() == hex
                 Button { store.config[keyPath: key] = hex } label: {
@@ -179,6 +191,7 @@ struct ToolbarView: View {
             Circle().fill(.primary)
                 .frame(width: store.config.clampedStrokeWidth, height: store.config.clampedStrokeWidth)
                 .frame(width: 36, height: 36)
+            }
         }
         .padding(8)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -201,6 +214,7 @@ struct ToolbarView: View {
                 separator
             }
             ToolButton(symbol: "cursorarrow.rays", label: "カーソル強調", isSelected: model.cursorHighlight, action: onCursorHighlight)
+            ToolButton(symbol: Tool.capture.symbol, label: Tool.capture.label, isSelected: model.tool == .capture) { model.pick(.capture) }
             separator
             ToolButton(symbol: "arrow.uturn.backward", label: "取り消す (⌘Z)", action: onUndo)
             ToolButton(symbol: "arrow.uturn.forward", label: "やり直す (⇧⌘Z)", action: onRedo)

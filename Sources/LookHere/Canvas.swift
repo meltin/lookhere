@@ -12,6 +12,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     private let model: ToolbarModel
     private let onSettings: () -> Void
     private let onClose: () -> Void
+    private let onCapture: (CaptureRequest) -> Void
     private(set) var strokes: [Stroke] = []
     private var current: Stroke?
     // 取り消しとやり直しのために、変わる前の線の一覧を積む
@@ -33,7 +34,9 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     private var blurs: [NSVisualEffectView] = []
     private var textField: NSTextField?
 
-    init(store: SettingsStore, model: ToolbarModel, onSettings: @escaping () -> Void, onClose: @escaping () -> Void) {
+    init(store: SettingsStore, model: ToolbarModel, onSettings: @escaping () -> Void, onClose: @escaping () -> Void,
+         onCapture: @escaping (CaptureRequest) -> Void = { _ in }) {
+        self.onCapture = onCapture
         self.onSettings = onSettings
         self.store = store
         self.model = model
@@ -213,6 +216,17 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             return
         }
         guard var stroke = current else { return }
+        if stroke.tool == .capture {
+            // 撮る前に、範囲の枠を消しておく
+            current = nil
+            redraw()
+            if model.capturesWindow, let point = stroke.points.last {
+                onCapture(.window(at: point))
+            } else if let rect = rect(of: stroke), rect.width > 4, rect.height > 4 {
+                onCapture(.area(rect))
+            }
+            return
+        }
         // ドラッグせずに離したスポットライトやぼかしは、何も囲んでいないので捨てる
         if [.spotlight, .mosaic].contains(stroke.tool), stroke.points.count < 2 {
             current = nil
@@ -407,6 +421,15 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             return
         case .text:
             attributed(stroke, alpha: 1).draw(at: first)
+            return
+        case .capture:
+            // 撮る範囲の枠。ウィンドウを撮るときは出さない
+            guard !model.capturesWindow, let rect = rect(of: stroke) else { return }
+            let outline = NSBezierPath(rect: rect)
+            outline.setLineDash([6, 4], count: 2, phase: 0)
+            outline.lineWidth = 1
+            NSColor.white.setStroke()
+            outline.stroke()
             return
         case .spotlight, .mosaic, .select:
             return // スポットライトは drawInk の先頭で、ぼかしは専用の面で済ませている

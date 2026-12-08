@@ -24,11 +24,17 @@ func cocoaPoint(fromTap point: CGPoint, primaryHeight: CGFloat) -> CGPoint {
     CGPoint(x: point.x, y: primaryHeight - point.y)
 }
 
+/// 撮影の頼み方。座標は描画面の中の位置
+enum CaptureRequest {
+    case area(CGRect)
+    case window(at: CGPoint)
+}
+
 /// Shift を押している間の終点。四角と楕円は縦横の長さを揃え、線と矢印は 15 度刻みのまっすぐな線にする
 func constrainedPoint(tool: Tool, start: CGPoint, point: CGPoint) -> CGPoint {
     let dx = point.x - start.x, dy = point.y - start.y
     switch tool {
-    case .counter, .select, .text:
+    case .counter, .select, .text, .capture:
         return point
     case .rectangle, .ellipse, .spotlight, .mosaic:
         let side = max(abs(dx), abs(dy))
