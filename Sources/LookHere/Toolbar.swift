@@ -233,17 +233,8 @@ struct ToolbarView: View {
                 ToolButton(symbol: "circle", label: "線だけ", isSelected: style == .outline, size: Self.optionSize) { store.config.cursorHighlight.style = .outline }
                 ToolButton(symbol: "circle.fill", label: "円", isSelected: style == .disc, size: Self.optionSize) { store.config.cursorHighlight.style = .disc }
                 separator
-                // クリックした場所に出す効果。選んでいるほうをもう一度押すと、出さなくなる
-                let effects: [(Config.CursorHighlight.ClickEffect, String, String)] = [
-                    (.ripple, "dot.circle.and.hand.point.up.left.fill", "クリックした場所に波紋を出す"),
-                    (.sparkle, "sparkle", "クリックした場所にきらめきを出す"),
-                ]
-                ForEach(effects, id: \.0) { effect, symbol, label in
-                    let isOn = store.config.cursorHighlight.clickRipple && store.config.cursorHighlight.clickEffect == effect
-                    ToolButton(symbol: symbol, label: label, isSelected: isOn, size: Self.optionSize) {
-                        (store.config.cursorHighlight.clickRipple, store.config.cursorHighlight.clickEffect) = (!isOn, effect)
-                    }
-                }
+                ToolButton(symbol: "dot.circle.and.hand.point.up.left.fill", label: "クリックした場所に波紋を出す",
+                           isSelected: store.config.cursorHighlight.clickRipple, size: Self.optionSize) { store.config.cursorHighlight.clickRipple.toggle() }
             } else {
             if Tool.freehand.contains(model.tool) {
                 ForEach(Tool.freehand) { kind in

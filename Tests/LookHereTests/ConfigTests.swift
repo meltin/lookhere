@@ -21,7 +21,6 @@ import Testing
     config.mosaicStyle = .pixel
     config.mosaicStrength = 12
     config.cursorHighlight.clickRipple = true
-    config.cursorHighlight.clickEffect = .sparkle
     #expect(try JSONDecoder().decode(Config.self, from: JSONEncoder().encode(config)) == config)
 }
 
