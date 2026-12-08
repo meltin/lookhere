@@ -1,1 +1,32 @@
-# LookHere — 画面の上に直接描いて、見てほしい場所を示す Mac アプリ
+# LookHere
+
+画面の上に直接描いて、見てほしい場所を示す Mac アプリ。画面共有中に、相手の視線を導くために使う。
+
+- ⌥Tab でツールバーを出すと、その間だけ画面に描ける。もう一度押すと消えて、普段の操作に戻る
+- 道具: ペン (P)、矢印 (A)、四角 (R)、楕円 (O)、蛍光ペン (H)、自動で消える線 (F)、全消去、カーソル強調
+- 描いている間も、スクロールは下のアプリにそのまま届く
+- 設定は画面からでも `~/.config/lookhere/config.json` からでも変えられ、どちらも即座に反映される
+
+## インストール
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/meltin/lookhere/main/install.sh | sh
+```
+
+macOS 26 以降の Apple シリコン搭載 Mac が必要。更新はアプリが自分で確認する（メニューバーの目のアイコン →「アップデートを確認…」でも確認できる）。
+
+LookHere は自己署名の証明書で署名していて、Apple の公証は受けていない。上の curl で入れたものはそのまま開ける。[Releases](https://github.com/meltin/lookhere/releases) の `LookHere.zip` をブラウザで落とした場合は、初回だけ `xattr -dr com.apple.quarantine /Applications/LookHere.app` を実行する。
+
+## 権限
+
+描いている間もスクロールを下のアプリに通すために、「アクセシビリティ」の許可を使う。初めて ⌥Tab を押したときに macOS が尋ねる。許可しなくても描けるが、ツールバーが出ている間はスクロールできない。
+
+## 開発
+
+```sh
+scripts/create-signing-certificate.sh  # 初回だけ。許可をビルド間で保つための証明書を作る
+scripts/bundle.sh                      # .build/LookHere.app を作る
+swift test
+```
+
+方針は [docs/design.md](docs/design.md)、リリースの手順は [docs/releasing.md](docs/releasing.md)。
