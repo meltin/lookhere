@@ -133,8 +133,10 @@ struct ToolbarView: View {
     // 影が切れないように、ガラスの外側へ取る余白。窓を置くときにもこの分を引く
     static let shadowInset: CGFloat = 10
 
-    // 帯はツールバーより一回り小さくする（ボタン 28、余白 6、角丸 12）
-    private static let optionSize: CGFloat = 28
+    // 帯はツールバーより少し小さくする（ボタン 30、余白 6、角丸 12）
+    private static let optionSize: CGFloat = 30
+    // ツールバーのボタンの大きさ。余白は 7、角丸は 13
+    static let barSize: CGFloat = 32
     // 帯の厚みと、ツールバーとのすき間。隠れている間、この分はクリックを線として扱う
     static let optionsThickness: CGFloat = optionSize + 12 + optionsGap
     private static let optionsGap: CGFloat = 8
@@ -170,14 +172,14 @@ struct ToolbarView: View {
     /// 選んでいるツールのボタンが始まる位置と、ツールバー全体の長さ
     private var toolPosition: (start: CGFloat, length: CGFloat) {
         // bar の並びと同じ順。nil は区切り線（1 + 余白 4×2）か、ツールではないボタン
-        let slots: [(Tool?, CGFloat)] = [(.select, 36), (nil, 9), (.pen, 36), (nil, 9)]
-            + Tool.groups.flatMap { $0.map { (Optional($0), CGFloat(36)) } + [(nil, 9)] }
-            + [(nil, 36), (.capture, 36), (nil, 9), (nil, 36), (nil, 36), (nil, 36), (nil, 9), (nil, 36)]
+        let slots: [(Tool?, CGFloat)] = [(.select, Self.barSize), (nil, 9), (.pen, Self.barSize), (nil, 9)]
+            + Tool.groups.flatMap { $0.map { (Optional($0), Self.barSize) } + [(nil, 9)] }
+            + [(nil, Self.barSize), (.capture, Self.barSize), (nil, 9), (nil, Self.barSize), (nil, Self.barSize), (nil, Self.barSize), (nil, 9), (nil, Self.barSize)]
         let target: Tool = Tool.freehand.contains(model.tool) ? .pen : model.tool
         let index = slots.firstIndex { $0.0 == target } ?? 0
-        // ボタンとガラスの余白の差（8 − 6）だけ手前から始めると、帯の最初のボタンが選んだボタンと並ぶ
-        let start = 8 + slots.prefix(index).reduce(0) { $0 + $1.1 + 4 } - 2
-        return (start, 16 + slots.reduce(0) { $0 + $1.1 } + CGFloat(slots.count - 1) * 4)
+        // 帯の最初のボタンの中心を、選んだボタンの中心に合わせる（余白 7 − 6、ボタンの差の半分 1）
+        let start = 7 + slots.prefix(index).reduce(0) { $0 + $1.1 + 4 } - 6 + (Self.barSize - Self.optionSize) / 2
+        return (start, 14 + slots.reduce(0) { $0 + $1.1 } + CGFloat(slots.count - 1) * 4)
     }
 
     private var options: some View {
@@ -196,7 +198,7 @@ struct ToolbarView: View {
                 let isSelected = store.config[keyPath: key].uppercased() == hex
                 Button { store.config[keyPath: key] = hex } label: {
                     Circle().fill(Color(nsColor: NSColor(hex: hex) ?? .white))
-                        .frame(width: 16, height: 16)
+                        .frame(width: 18, height: 18)
                         .overlay(Circle().strokeBorder(.primary.opacity(isSelected ? 1 : 0), lineWidth: 2).padding(-4))
                         .frame(width: Self.optionSize, height: Self.optionSize)
                         .contentShape(Rectangle())
@@ -265,8 +267,8 @@ struct ToolbarView: View {
             ToolButton(symbol: "xmark", label: "閉じる (Esc)", action: onClose)
         }
         // 外の角丸 14 − 余白 8 = ボタンの角丸 6。内と外の丸みが同心になる
-        .padding(8)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(7)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
     }
 
     private var separator: some View {
@@ -282,7 +284,7 @@ private struct ToolButton: View {
     let label: String
     var isSelected = false
     var isEnabled = true
-    var size: CGFloat = 36
+    var size: CGFloat = ToolbarView.barSize
     let action: () -> Void
     @State private var isHovered = false
     @Environment(ToolbarModel.self) private var model
@@ -394,6 +396,6 @@ struct ToolTipView: View {
         .padding(.leading, 8)
         .padding(.trailing, key == nil ? 8 : 5)
         .padding(.vertical, 5)
-        .background(Color(white: 0.1).opacity(0.92), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .background(Color(white: 0.1), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
 }
