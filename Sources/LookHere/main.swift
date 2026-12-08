@@ -31,6 +31,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var didPromptAccessibility = false
     private var activationRequest = 0
     private var escapeMonitor: Any?
+    private var toolTip: NSPanel?
+    private var toolTipTask: Task<Void, Never>?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMainMenu()
@@ -101,6 +103,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    /// ボタンの説明を、ツールバーの内側の隣に出す。nil で消す。乗せてから少し待って出す
+    private func showToolTip(_ text: String?) {
+        toolTipTask?.cancel()
+        guard let text, let toolbar else {
+            toolTip?.orderOut(nil)
+            return
+        }
+        toolTipTask = Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled, toolbar.isVisible else { return }
+            let panel = toolTip ?? {
+                let panel = NSPanel(contentRect: .zero, styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
+                panel.isOpaque = false
+                panel.backgroundColor = .clear
+                panel.ignoresMouseEvents = true
+                panel.hidesOnDeactivate = false
+                panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
+                panel.collectionBehavior = overlayBehavior
+                let label = NSTextField(labelWithString: "")
+                label.font = .systemFont(ofSize: 12, weight: .medium)
+                label.textColor = .white
+                let box = NSView()
+                box.wantsLayer = true
+                box.layer?.backgroundColor = NSColor(white: 0.1, alpha: 0.92).cgColor
+                box.layer?.cornerRadius = 6
+                box.addSubview(label)
+                panel.contentView = box
+                toolTip = panel
+                return panel
+            }()
+            guard let label = panel.contentView?.subviews.first as? NSTextField else { return }
+            label.stringValue = text
+            label.sizeToFit()
+            label.setFrameOrigin(NSPoint(x: 8, y: 5))
+            let size = NSSize(width: label.frame.width + 16, height: label.frame.height + 10)
+            let (area, mouse, gap) = (toolbarArea(of: toolbar), NSEvent.mouseLocation, CGFloat(6))
+            let origin = switch store.config.toolbarEdge {
+            case .right: NSPoint(x: area.minX - size.width - gap, y: mouse.y - size.height / 2)
+            case .left: NSPoint(x: area.maxX + gap, y: mouse.y - size.height / 2)
+            case .top: NSPoint(x: mouse.x - size.width / 2, y: area.minY - size.height - gap)
+            case .bottom: NSPoint(x: mouse.x - size.width / 2, y: area.maxY + gap)
+            }
+            panel.setFrame(NSRect(origin: origin, size: size), display: true)
+            panel.orderFrontRegardless()
+        }
+    }
+
     /// ツールバーが実際に占めている場所。色と太さの帯が隠れている間は、帯の分を除く（そこには描ける）
     private func toolbarArea(of toolbar: NSWindow) -> NSRect {
         let whole = toolbar.frame.insetBy(dx: ToolbarView.shadowInset, dy: ToolbarView.shadowInset)
@@ -149,8 +198,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.hasShadow = false // 影はガラスが自分で描く
         panel.appearance = NSAppearance(named: .darkAqua)
         panel.isMovableByWindowBackground = true
-        // Dock に出ないアプリは前面にならないので、そのままだとボタンの説明（ショートカット付き）が出ない
-        panel.allowsToolTipsWhenApplicationIsInactive = true
         panel.level = .statusBar
         panel.collectionBehavior = overlayBehavior
         panel.contentView = ToolbarHostingView(rootView: ToolbarView(
@@ -164,6 +211,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             onOptionChange: { [weak self] in self?.canvasView?.applyOptionsToSelected() },
             onClose: { [weak self] in self?.toggleToolbar() }
         ))
+        model.onToolTip = { [weak self] in self?.showToolTip($0) }
         return panel
     }
 
@@ -312,6 +360,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard let toolbar, let canvas, let canvasView else { return }
         if toolbar.isVisible {
             toolbar.orderOut(nil)
+            showToolTip(nil)
             model.showsOptions = false
             canvas.orderOut(nil)
             canvasView.reset() // 閉じたら描いたものは捨てる

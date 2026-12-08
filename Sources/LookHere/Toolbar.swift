@@ -86,6 +86,8 @@ enum ToolbarEdge: String, CaseIterable, Codable {
 final class ToolbarModel {
     var tool: Tool = .pen
     var cursorHighlight = false
+    /// ボタンに乗せたときの説明を出す。前面にならないアプリでは標準のツールチップが出ないので、自前の窓に出す
+    @ObservationIgnored var onToolTip: (String?) -> Void = { _ in }
     /// 色と太さの帯を出しているか。ツールを選ぶと出て、描き始めると消える
     var showsOptions = false
     // 矢印の三角を付ける端
@@ -144,17 +146,38 @@ struct ToolbarView: View {
     var body: some View {
         // 帯は画面の内側に出す。隠れている間も場所は空けておく（窓の大きさを変えると、動かした位置がずれる）
         let edge = store.config.toolbarEdge
-        // 帯はいつもツールバーの先頭に揃える（ツールごとに場所が変わると落ち着かない）
+        // 帯は、メニューのように、選んだツールのボタンの位置から始める。
+        // ツールバーの終わりからはみ出すときは、終わりに揃えて止める
         let outer = isVertical
-            ? AnyLayout(HStackLayout(alignment: .top, spacing: Self.optionsGap))
-            : AnyLayout(VStackLayout(alignment: .leading, spacing: Self.optionsGap))
+            ? AnyLayout(HStackLayout(alignment: .tool, spacing: Self.optionsGap))
+            : AnyLayout(VStackLayout(alignment: .tool, spacing: Self.optionsGap))
+        let (start, length) = toolPosition
+        let aligned = options
+            .alignmentGuide(VerticalAlignment.tool) { max(0, start + $0.height - length) }
+            .alignmentGuide(HorizontalAlignment.tool) { max(0, start + $0.width - length) }
         return outer {
-            if edge == .right || edge == .bottom { options }
+            if edge == .right || edge == .bottom { aligned }
             bar
-            if edge == .left || edge == .top { options }
+                .alignmentGuide(VerticalAlignment.tool) { _ in start }
+                .alignmentGuide(HorizontalAlignment.tool) { _ in start }
+            if edge == .left || edge == .top { aligned }
         }
         .fixedSize()
         .padding(Self.shadowInset)
+        .environment(model)
+    }
+
+    /// 選んでいるツールのボタンが始まる位置と、ツールバー全体の長さ
+    private var toolPosition: (start: CGFloat, length: CGFloat) {
+        // bar の並びと同じ順。nil は区切り線（1 + 余白 4×2）か、ツールではないボタン
+        let slots: [(Tool?, CGFloat)] = [(.select, 36), (nil, 9), (.pen, 36), (nil, 9)]
+            + Tool.groups.flatMap { $0.map { (Optional($0), CGFloat(36)) } + [(nil, 9)] }
+            + [(nil, 36), (.capture, 36), (nil, 9), (nil, 36), (nil, 36), (nil, 36), (nil, 9), (nil, 36)]
+        let target: Tool = Tool.freehand.contains(model.tool) ? .pen : model.tool
+        let index = slots.firstIndex { $0.0 == target } ?? 0
+        // ボタンとガラスの余白の差（8 − 6）だけ手前から始めると、帯の最初のボタンが選んだボタンと並ぶ
+        let start = 8 + slots.prefix(index).reduce(0) { $0 + $1.1 + 4 } - 2
+        return (start, 16 + slots.reduce(0) { $0 + $1.1 } + CGFloat(slots.count - 1) * 4)
     }
 
     private var options: some View {
@@ -262,6 +285,7 @@ private struct ToolButton: View {
     var size: CGFloat = 36
     let action: () -> Void
     @State private var isHovered = false
+    @Environment(ToolbarModel.self) private var model
 
     var body: some View {
         Button(action: action) {
@@ -276,8 +300,10 @@ private struct ToolButton: View {
         .buttonStyle(.plain)
         .disabled(!isEnabled)
         .opacity(isEnabled ? 1 : 0.35)
-        .onHover { isHovered = $0 }
-        .help(label)
+        .onHover {
+            isHovered = $0
+            model.onToolTip($0 ? label : nil)
+        }
         .accessibilityLabel(label)
     }
 }
@@ -330,4 +356,19 @@ final class WidthSliderView: NSView {
         NSColor.labelColor.setFill()
         NSBezierPath(ovalIn: NSRect(x: center.x - knob / 2, y: center.y - knob / 2, width: knob, height: knob)).fill()
     }
+}
+
+// 帯を、選んでいるツールのボタンに揃えるための目印
+private extension VerticalAlignment {
+    enum Tool: AlignmentID {
+        static func defaultValue(in context: ViewDimensions) -> CGFloat { context[VerticalAlignment.top] }
+    }
+    static let tool = VerticalAlignment(Tool.self)
+}
+
+private extension HorizontalAlignment {
+    enum Tool: AlignmentID {
+        static func defaultValue(in context: ViewDimensions) -> CGFloat { context[HorizontalAlignment.leading] }
+    }
+    static let tool = HorizontalAlignment(Tool.self)
 }
