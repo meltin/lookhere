@@ -202,10 +202,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             window.title = "LookHere の設定"
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
-            window.center()
             return window
         }()
         settingsWindow = window
+        // 開くたびに、カーソルのある画面の中央へ出す（center() は別の画面を選ぶことがある）
+        if !window.isVisible, let area = cursorScreen?.visibleFrame {
+            window.setFrameOrigin(NSPoint(x: area.midX - window.frame.width / 2, y: area.midY - window.frame.height / 2))
+        }
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
     }
