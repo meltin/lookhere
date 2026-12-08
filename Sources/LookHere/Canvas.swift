@@ -79,11 +79,26 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             }
             return strokes.contains { hit($0, at: point) } ? .openHand : .arrow
         case .capture where model.capturesWindow:
-            return .arrow
+            return Self.cameraCursor
         default:
             return .crosshair
         }
     }
+
+    /// ウィンドウを撮るときのカーソル。白いカメラに影を付けて、明るい画面でも見えるようにする
+    private static let cameraCursor: NSCursor = {
+        let configuration = NSImage.SymbolConfiguration(pointSize: 18, weight: .semibold).applying(.init(paletteColors: [.white]))
+        guard let symbol = NSImage(systemSymbolName: "camera.fill", accessibilityDescription: nil)?.withSymbolConfiguration(configuration) else { return .arrow }
+        let size = NSSize(width: symbol.size.width + 6, height: symbol.size.height + 6)
+        let image = NSImage(size: size, flipped: false) { _ in
+            let shadow = NSShadow()
+            (shadow.shadowColor, shadow.shadowBlurRadius, shadow.shadowOffset) = (NSColor.black.withAlphaComponent(0.8), 2, .zero)
+            shadow.set()
+            symbol.draw(at: NSPoint(x: 3, y: 3), from: .zero, operation: .sourceOver, fraction: 1)
+            return true
+        }
+        return NSCursor(image: image, hotSpot: NSPoint(x: size.width / 2, y: size.height / 2))
+    }()
 
     private func resizeCursor(corner: CGPoint, anchor: CGPoint) -> NSCursor {
         let (isLeft, isTop) = (corner.x < anchor.x, corner.y > anchor.y)
@@ -514,10 +529,10 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             outline.stroke()
         }
         if let hoverRect {
-            // 撮るウィンドウは、薄い塗りと枠で示す
+            // 撮るウィンドウは、白い薄い塗りと枠で示す
             let outline = NSBezierPath(rect: hoverRect.insetBy(dx: 1.5, dy: 1.5))
             outline.lineWidth = 3
-            Self.accent.withAlphaComponent(0.18).setFill()
+            NSColor.white.withAlphaComponent(0.3).setFill()
             outline.fill()
             Self.accent.setStroke()
             outline.stroke()

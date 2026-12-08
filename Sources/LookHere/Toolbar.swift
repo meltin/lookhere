@@ -180,10 +180,10 @@ struct ToolbarView: View {
 
     /// 選んでいるツールのボタンが始まる位置と、ツールバー全体の長さ
     private var toolPosition: (start: CGFloat, length: CGFloat) {
-        // bar の並びと同じ順。nil は区切り線（1 + 余白 4×2）か、ツールではないボタン
-        let slots: [(Tool?, CGFloat)] = [(.select, Self.barSize), (nil, 9), (.pen, Self.barSize), (nil, 9)]
-            + Tool.groups.flatMap { $0.map { (Optional($0), Self.barSize) } + [(nil, 9)] }
-            + [(nil, Self.barSize), (.capture, Self.barSize), (nil, 9), (nil, Self.barSize), (nil, Self.barSize), (nil, Self.barSize), (nil, 9), (nil, Self.barSize)]
+        // bar の並びと同じ順。nil は区切り線（1.5 + 余白 4×2）か、ツールではないボタン
+        let slots: [(Tool?, CGFloat)] = [(.select, Self.barSize), (nil, 9.5), (.pen, Self.barSize), (nil, 9.5)]
+            + Tool.groups.flatMap { $0.map { (Optional($0), Self.barSize) } + [(nil, 9.5)] }
+            + [(nil, Self.barSize), (.capture, Self.barSize), (nil, 9.5), (nil, Self.barSize), (nil, Self.barSize), (nil, Self.barSize), (nil, 9.5), (nil, Self.barSize)]
         let target: Tool = model.showsHighlightOptions ? .capture : Tool.freehand.contains(model.tool) ? .pen : model.tool
         // カーソル強調のボタンは、撮影の 1 つ手前
         let index = (slots.firstIndex { $0.0 == target } ?? 0) - (model.showsHighlightOptions ? 1 : 0)
@@ -317,8 +317,8 @@ struct ToolbarView: View {
 
     private var separator: some View {
         Rectangle()
-            .fill(.primary.opacity(0.35))
-            .frame(width: isVertical ? 18 : 1, height: isVertical ? 1 : 18)
+            .fill(.primary.opacity(0.6))
+            .frame(width: isVertical ? 22 : 1.5, height: isVertical ? 1.5 : 22)
             .padding(4)
     }
 }

@@ -11,7 +11,7 @@ import Testing
     // 短い矢印でも、三角が始点より後ろへはみ出さない
     #expect(arrowOutline(from: .zero, to: CGPoint(x: 6, y: 0), width: 10, startHead: true, endHead: true).allSatisfy { $0.x >= 0 && $0.x <= 6 })
     #expect(arrowOutline(from: .zero, to: .zero, width: 4, startHead: false, endHead: true).isEmpty)
-    // 長く引くほど三角は大きくなり、太さの 8 倍で止まる
+    // 長く引くほど三角は大きくなり、太さの 7 倍で止まる
     func headWidth(_ length: CGFloat) -> CGFloat {
         arrowOutline(from: .zero, to: CGPoint(x: length, y: 0), width: 4, startHead: false, endHead: true).map(\.y).max() ?? 0
     }

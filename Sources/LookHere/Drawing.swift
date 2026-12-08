@@ -55,14 +55,14 @@ func constrainedPoint(tool: Tool, start: CGPoint, point: CGPoint) -> CGPoint {
     }
 }
 
-/// 矢印の輪郭。三角のある端へ向かって軸が太くなる。三角と軸は、長く引くほど大きくなる（三角は太さの 4〜8 倍）。短い矢印では縮む
+/// 矢印の輪郭。三角のある端へ向かって軸が太くなる。三角と軸は、長く引くほど大きくなる（三角の長さは太さの 3.5〜7 倍、幅は軸のおよそ 3 倍）。短い矢印では縮む
 func arrowOutline(from start: CGPoint, to end: CGPoint, width: CGFloat, startHead: Bool, endHead: Bool) -> [CGPoint] {
     let length = hypot(end.x - start.x, end.y - start.y)
     guard length > 0 else { return [] }
     let along = CGPoint(x: (end.x - start.x) / length, y: (end.y - start.y) / length)
-    let headLength = min(max(width * 4, min(length * 0.15, width * 8)), length / (startHead && endHead ? 2.2 : 1.5))
-    let headHalf = headLength * 0.5
-    let shaftHalf = min(max(width * 0.5, headHalf * 0.25), headHalf * 0.45)
+    let headLength = min(max(width * 3.5, min(length * 0.13, width * 7)), length / (startHead && endHead ? 2.2 : 1.5))
+    let headHalf = headLength * 0.42
+    let shaftHalf = min(max(width * 0.5, headHalf * 0.34), headHalf * 0.45)
     // 三角が片方だけなら、反対の端は細くする
     let startHalf = endHead && !startHead ? shaftHalf * 0.3 : shaftHalf
     let endHalf = startHead && !endHead ? shaftHalf * 0.3 : shaftHalf
