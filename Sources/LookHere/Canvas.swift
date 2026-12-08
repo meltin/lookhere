@@ -82,8 +82,7 @@ final class CanvasView: NSView {
         if Int(event.keyCode) == kVK_Escape {
             onClose()
         } else if let tool = Tool.allCases.first(where: { $0.keyCode == Int(event.keyCode) }) {
-            model.tool = tool
-            model.showsOptions = true
+            model.select(tool)
         }
     }
 
@@ -189,7 +188,7 @@ final class CanvasView: NSView {
             if stroke.isFilled { path.fill() }
         case .counter:
             // 太さに合わせて大きくなる丸に、白い数字を入れる
-            let radius = max(12, stroke.width * 3)
+            let radius = max(9, stroke.width * 2.2)
             NSBezierPath(ovalIn: NSRect(x: last.x - radius, y: last.y - radius, width: radius * 2, height: radius * 2)).fill()
             let text = NSAttributedString(string: "\(stroke.number)", attributes: [
                 .font: NSFont.systemFont(ofSize: radius * 1.2, weight: .bold),

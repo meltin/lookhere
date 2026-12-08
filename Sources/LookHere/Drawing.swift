@@ -44,9 +44,9 @@ func arrowOutline(from start: CGPoint, to end: CGPoint, width: CGFloat, startHea
     let length = hypot(end.x - start.x, end.y - start.y)
     guard length > 0 else { return [] }
     let along = CGPoint(x: (end.x - start.x) / length, y: (end.y - start.y) / length)
-    let headLength = min(width * 6, length / (startHead && endHead ? 2.2 : 1.5))
+    let headLength = min(width * 4, length / (startHead && endHead ? 2.2 : 1.5))
     let headHalf = headLength * 0.5
-    let shaftHalf = min(width * 0.75, headHalf * 0.45)
+    let shaftHalf = min(width * 0.5, headHalf * 0.45)
     // 三角が片方だけなら、反対の端は細くする
     let startHalf = endHead && !startHead ? shaftHalf * 0.3 : shaftHalf
     let endHalf = startHead && !endHead ? shaftHalf * 0.3 : shaftHalf

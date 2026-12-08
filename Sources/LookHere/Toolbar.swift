@@ -6,8 +6,10 @@ enum Tool: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    // ツールバーでの並び。組の間に区切り線を入れる（手描きの線／図形と目印）
-    static let groups: [[Tool]] = [[.pen, .highlighter, .fading], [.arrow, .rectangle, .ellipse, .counter, .spotlight]]
+    // 手描きの線。ツールバーではボタン 1 つにまとめ、種類は帯で選ぶ
+    static let freehand: [Tool] = [.pen, .highlighter, .fading]
+    // ツールバーでの並び。組の間に区切り線を入れる（図形／目印）
+    static let groups: [[Tool]] = [[.arrow, .rectangle, .ellipse], [.counter, .spotlight]]
 
     var symbol: String {
         switch self {
@@ -80,10 +82,19 @@ final class ToolbarModel {
     // 四角と楕円を塗りつぶすか
     var fillsShapes = false
 
+    // 最後に使った手描きの線。ツールバーのペンのボタンは、これを選ぶ
+    var lastFreehand: Tool = .pen
+
+    /// ツールを選んで、色と太さの帯を出す
+    func select(_ tool: Tool) {
+        self.tool = tool
+        if Tool.freehand.contains(tool) { lastFreehand = tool }
+        showsOptions = true
+    }
+
     /// ツールバーのボタンから選ぶ。選択中のツールをもう一度押すと、帯を出し入れする
     func pick(_ tool: Tool) {
-        showsOptions = self.tool == tool ? !showsOptions : true
-        self.tool = tool
+        if self.tool == tool { showsOptions.toggle() } else { select(tool) }
     }
 }
 
@@ -139,6 +150,11 @@ struct ToolbarView: View {
                 .accessibilityLabel("色 \(hex)")
             }
             separator
+            if Tool.freehand.contains(model.tool) {
+                ForEach(Tool.freehand) { kind in
+                    ToolButton(symbol: kind.symbol, label: kind.label, isSelected: model.tool == kind) { model.select(kind) }
+                }
+            }
             if model.tool == .arrow {
                 ToolButton(symbol: "arrowtriangle.backward", label: "始点に三角を付ける", isSelected: model.arrowStartHead) { model.arrowStartHead.toggle() }
                 ToolButton(symbol: "arrowtriangle.forward", label: "終点に三角を付ける", isSelected: model.arrowEndHead) { model.arrowEndHead.toggle() }
@@ -164,6 +180,9 @@ struct ToolbarView: View {
     private var bar: some View {
         let layout = isVertical ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
         return layout {
+            ToolButton(symbol: model.lastFreehand.symbol, label: model.lastFreehand.label,
+                       isSelected: Tool.freehand.contains(model.tool)) { model.pick(model.lastFreehand) }
+            separator
             ForEach(Tool.groups, id: \.self) { group in
                 ForEach(group) { tool in
                     ToolButton(symbol: tool.symbol, label: tool.label, isSelected: model.tool == tool) { model.pick(tool) }
