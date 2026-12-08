@@ -44,10 +44,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let moves: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
         mouseMonitors = [
             NSEvent.addGlobalMonitorForEvents(matching: moves) { [weak self] _ in
-                MainActor.assumeIsolated { self?.moveRing() }
+                MainActor.assumeIsolated {
+                    self?.moveRing()
+                    self?.updateCaptureHover()
+                }
             },
             NSEvent.addLocalMonitorForEvents(matching: moves) { [weak self] event in
-                MainActor.assumeIsolated { self?.moveRing() }
+                MainActor.assumeIsolated {
+                    self?.moveRing()
+                    self?.updateCaptureHover()
+                }
                 return event
             },
         ]
@@ -138,6 +144,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             onRedo: { [weak self] in self?.canvasView?.redo() },
             onClearAll: { [weak self] in self?.canvasView?.clearAll() },
             onCaptureScreen: { [weak self] in self?.capture(nil) },
+            onOptionChange: { [weak self] in self?.canvasView?.applyOptionsToSelected() },
             onClose: { [weak self] in self?.toggleToolbar() }
         ))
         return panel
@@ -391,6 +398,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return true
     }
 
+    /// 手前から見て、その点（主画面の左上が原点）にある最初のふつうの窓の枠。自分の窓は除く
+    private func windowFrame(at global: CGPoint) -> CGRect? {
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        return windows.lazy.compactMap { window -> CGRect? in
+            guard window[kCGWindowLayer as String] as? Int == 0, window[kCGWindowOwnerPID as String] as? pid_t != getpid(),
+                  let bounds = window[kCGWindowBounds as String] as? NSDictionary else { return nil }
+            return CGRect(dictionaryRepresentation: bounds)
+        }.first { $0.contains(global) }
+    }
+
+    // ウィンドウを撮るツールの間、マウスの下の窓に枠を出す
+    private func updateCaptureHover() {
+        guard let canvas, let canvasView, canvas.isVisible, model.tool == .capture, model.capturesWindow,
+              let primary = NSScreen.screens.first else {
+            canvasView?.hoverRect = nil
+            return
+        }
+        let mouse = NSEvent.mouseLocation
+        let frame = windowFrame(at: CGPoint(x: mouse.x, y: primary.frame.height - mouse.y))
+        canvasView.hoverRect = frame.map {
+            NSRect(x: $0.minX - canvas.frame.minX, y: primary.frame.height - $0.maxY - canvas.frame.minY, width: $0.width, height: $0.height)
+        }
+    }
+
     /// 描いた線ごと画面を撮って、クリップボードとデスクトップに保存する。`request` が nil なら画面全体。
     /// ツールバーは写さない。初回は macOS が「画面収録」の許可を求める
     private func capture(_ request: CaptureRequest?) {
@@ -406,18 +437,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             area = CGRect(x: rect.minX + origin.x - screen.frame.minX, y: screen.frame.maxY - (rect.maxY + origin.y),
                           width: rect.width, height: rect.height)
         case .window(let point):
-            // 手前から見て、その点にある最初のふつうの窓（ほかのアプリのもの）
             let global = CGPoint(x: point.x + origin.x, y: primary.frame.height - (point.y + origin.y))
-            let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-            let frames = windows.compactMap { window -> CGRect? in
-                guard window[kCGWindowLayer as String] as? Int == 0, window[kCGWindowOwnerPID as String] as? pid_t != getpid(),
-                      let bounds = window[kCGWindowBounds as String] as? NSDictionary else { return nil }
-                return CGRect(dictionaryRepresentation: bounds)
-            }
-            guard let frame = frames.first(where: { $0.contains(global) }) else { return NSSound.beep() }
+            guard let frame = windowFrame(at: global) else { return NSSound.beep() }
             area = frame.offsetBy(dx: -screen.frame.minX, dy: -(primary.frame.height - screen.frame.maxY))
                 .intersection(CGRect(origin: .zero, size: screen.frame.size))
         }
+        canvasView?.hoverRect = nil
         let toolbarID = CGWindowID(toolbar.windowNumber)
         let scale = screen.backingScaleFactor
         Task {

@@ -95,6 +95,10 @@ final class ToolbarModel {
     var fillsShapes = false
     // 撮影で、ドラッグした範囲ではなく、クリックしたウィンドウを撮るか
     var capturesWindow = false
+    // 描画面の状態の写し。ボタンの見た目に使う
+    var canUndo = false
+    var canRedo = false
+    var selectedKind: Tool?
 
     // 最後に使った手描きの線。ツールバーのペンのボタンは、これを選ぶ
     var lastFreehand: Tool = .pen
@@ -120,6 +124,8 @@ struct ToolbarView: View {
     let onRedo: () -> Void
     let onClearAll: () -> Void
     let onCaptureScreen: () -> Void
+    /// 矢印の両端や塗りつぶしを切り替えたとき。選んでいるものに反映する
+    let onOptionChange: () -> Void
     let onClose: () -> Void
 
     // 影が切れないように、ガラスの外側へ取る余白。窓を置くときにもこの分を引く
@@ -151,6 +157,8 @@ struct ToolbarView: View {
         let isHighlighter = model.tool == .highlighter
         let key: WritableKeyPath<Config, String> = isHighlighter ? \.highlighterColor : \.strokeColor
         let layout = isVertical ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
+        // 選択ツールのときは、選んでいるものの種類に合わせたボタンを出す
+        let kind = model.tool == .select ? model.selectedKind : model.tool
         return layout {
             if model.tool == .capture {
                 ToolButton(symbol: "rectangle.dashed", label: "ドラッグした範囲を撮る", isSelected: !model.capturesWindow) { model.capturesWindow = false }
@@ -176,12 +184,21 @@ struct ToolbarView: View {
                     ToolButton(symbol: kind.symbol, label: kind.label, isSelected: model.tool == kind) { model.select(kind) }
                 }
             }
-            if model.tool == .arrow {
-                ToolButton(symbol: "arrowtriangle.backward", label: "始点に三角を付ける", isSelected: model.arrowStartHead) { model.arrowStartHead.toggle() }
-                ToolButton(symbol: "arrowtriangle.forward", label: "終点に三角を付ける", isSelected: model.arrowEndHead) { model.arrowEndHead.toggle() }
+            if kind == .arrow {
+                ToolButton(symbol: "arrowtriangle.backward", label: "始点に三角を付ける", isSelected: model.arrowStartHead) {
+                    model.arrowStartHead.toggle()
+                    onOptionChange()
+                }
+                ToolButton(symbol: "arrowtriangle.forward", label: "終点に三角を付ける", isSelected: model.arrowEndHead) {
+                    model.arrowEndHead.toggle()
+                    onOptionChange()
+                }
             }
-            if model.tool == .rectangle || model.tool == .ellipse {
-                ToolButton(symbol: "square.fill", label: "塗りつぶす", isSelected: model.fillsShapes) { model.fillsShapes.toggle() }
+            if kind == .rectangle || kind == .ellipse {
+                ToolButton(symbol: "square.fill", label: "塗りつぶす", isSelected: model.fillsShapes) {
+                    model.fillsShapes.toggle()
+                    onOptionChange()
+                }
             }
             WidthSlider(value: $store.config.strokeWidth)
                 .frame(minWidth: isVertical ? 36 : 60, maxWidth: isVertical ? 36 : .infinity,
@@ -216,8 +233,8 @@ struct ToolbarView: View {
             ToolButton(symbol: "cursorarrow.rays", label: "カーソル強調", isSelected: model.cursorHighlight, action: onCursorHighlight)
             ToolButton(symbol: Tool.capture.symbol, label: Tool.capture.label, isSelected: model.tool == .capture) { model.pick(.capture) }
             separator
-            ToolButton(symbol: "arrow.uturn.backward", label: "取り消す (⌘Z)", action: onUndo)
-            ToolButton(symbol: "arrow.uturn.forward", label: "やり直す (⇧⌘Z)", action: onRedo)
+            ToolButton(symbol: "arrow.uturn.backward", label: "取り消す (⌘Z)", isEnabled: model.canUndo, action: onUndo)
+            ToolButton(symbol: "arrow.uturn.forward", label: "やり直す (⇧⌘Z)", isEnabled: model.canRedo, action: onRedo)
             ToolButton(symbol: "trash", label: "全消去", action: onClearAll)
             separator
             ToolButton(symbol: "xmark", label: "閉じる (Esc)", action: onClose)
@@ -239,6 +256,7 @@ private struct ToolButton: View {
     let symbol: String
     let label: String
     var isSelected = false
+    var isEnabled = true
     let action: () -> Void
     @State private var isHovered = false
 
@@ -253,6 +271,8 @@ private struct ToolButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(!isEnabled)
+        .opacity(isEnabled ? 1 : 0.35)
         .onHover { isHovered = $0 }
         .help(label)
         .accessibilityLabel(label)

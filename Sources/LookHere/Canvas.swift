@@ -22,8 +22,10 @@ final class CanvasView: NSView, NSTextFieldDelegate {
 
     // 選択ツールで選んでいるもの（strokes の位置）
     private(set) var selected: Int?
-    // 選んだものを動かしている間の、掴んだ点と掴む前の一覧
-    private var grab: (point: CGPoint, before: [Stroke])?
+    // 選んだものを動かしている間の、掴んだ点と掴む前の一覧。四隅のつまみを掴んだら、反対の角を軸に伸び縮みさせる
+    private var grab: (point: CGPoint, before: [Stroke], resize: (anchor: CGPoint, corner: CGPoint)?)?
+    /// ウィンドウを撮るとき、マウスの下の窓に出す枠
+    var hoverRect: NSRect? { didSet { if hoverRect != oldValue { ink.needsDisplay = true } } }
     // 色や太さを続けて変えている間は、取り消しの履歴を 1 つにまとめる
     private var isRestyling = false
     private var isAdoptingStyle = false
@@ -75,6 +77,11 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             return view
         }
         ink.needsDisplay = true
+        // ツールバーのボタンの見た目に使う。同じ値は書かない（書くたびにツールバーが描き直される）
+        let kind = selected.flatMap { strokes.indices.contains($0) ? strokes[$0].tool : nil }
+        if model.canUndo == undoStack.isEmpty { model.canUndo = !undoStack.isEmpty }
+        if model.canRedo == redoStack.isEmpty { model.canRedo = !redoStack.isEmpty }
+        if model.selectedKind != kind { model.selectedKind = kind }
     }
 
     private func commit(_ next: [Stroke]) {
@@ -157,9 +164,16 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         finishText()
         isRestyling = false
         if model.tool == .select {
+            // 選んでいるものの四隅のつまみを掴んだら、大きさを変える
+            if let index = selected, strokes.indices.contains(index), let box = handleBox(of: strokes[index]),
+               let corner = corners(of: box).first(where: { hypot($0.x - point.x, $0.y - point.y) <= 8 }) {
+                let anchor = CGPoint(x: box.minX + box.maxX - corner.x, y: box.minY + box.maxY - corner.y)
+                grab = (point: point, before: strokes, resize: (anchor: anchor, corner: corner))
+                return
+            }
             // 手前に描いたものから当たりを見る
             selected = strokes.indices.reversed().first { hit(strokes[$0], at: point) }
-            grab = selected == nil ? nil : (point, strokes)
+            if selected == nil { grab = nil } else { grab = (point: point, before: strokes, resize: nil) }
             if let index = selected { adoptStyle(of: strokes[index]) }
             redraw()
             return
@@ -188,10 +202,18 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     /// `constrained` は Shift を押している間。線はまっすぐに、図形は縦横の長さを揃える
     func drag(to point: CGPoint, constrained: Bool = false) {
         if let grab, let index = selected, grab.before.indices.contains(index) {
-            // 選んだものを、掴んだ点からの差だけ動かす
-            let dx = point.x - grab.point.x, dy = point.y - grab.point.y
             var moved = grab.before[index]
-            moved.points = moved.points.map { CGPoint(x: $0.x + dx, y: $0.y + dy) }
+            if let resize = grab.resize {
+                let (anchor, corner) = (resize.anchor, resize.corner)
+                // 反対の角を軸に、つまみの動きに合わせて伸び縮みさせる（幅や高さのない線は、その向きには伸ばさない）
+                let sx = corner.x == anchor.x ? 1 : (point.x - anchor.x) / (corner.x - anchor.x)
+                let sy = corner.y == anchor.y ? 1 : (point.y - anchor.y) / (corner.y - anchor.y)
+                moved.points = moved.points.map { CGPoint(x: anchor.x + ($0.x - anchor.x) * sx, y: anchor.y + ($0.y - anchor.y) * sy) }
+            } else {
+                // 選んだものを、掴んだ点からの差だけ動かす
+                let dx = point.x - grab.point.x, dy = point.y - grab.point.y
+                moved.points = moved.points.map { CGPoint(x: $0.x + dx, y: $0.y + dy) }
+            }
             strokes = grab.before.enumerated().map { $0.offset == index ? moved : $0.element }
             redraw()
             return
@@ -213,6 +235,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
                 redoStack = []
             }
             self.grab = nil
+            redraw()
             return
         }
         guard var stroke = current else { return }
@@ -265,6 +288,17 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         }
     }
 
+    /// 大きさを変えるつまみを置く四角。1 点だけの目印とテキストは、太さで大きさを変えるので出さない
+    private func handleBox(of stroke: Stroke) -> NSRect? {
+        guard stroke.points.count > 1, ![.text, .counter].contains(stroke.tool) else { return nil }
+        let xs = stroke.points.map(\.x), ys = stroke.points.map(\.y)
+        return NSRect(x: xs.min() ?? 0, y: ys.min() ?? 0, width: (xs.max() ?? 0) - (xs.min() ?? 0), height: (ys.max() ?? 0) - (ys.min() ?? 0))
+    }
+
+    private func corners(of box: NSRect) -> [CGPoint] {
+        [CGPoint(x: box.minX, y: box.minY), CGPoint(x: box.maxX, y: box.minY), CGPoint(x: box.minX, y: box.maxY), CGPoint(x: box.maxX, y: box.maxY)]
+    }
+
     // 蛍光ペンは、設定の太さの 4.5 倍・不透明度 0.4 で描いている
     private func styleScale(_ stroke: Stroke) -> CGFloat { stroke.tool == .highlighter ? 4.5 : 1 }
 
@@ -273,16 +307,24 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         isAdoptingStyle = true
         store.config.strokeColor = stroke.color.withAlphaComponent(1).hex
         store.config.strokeWidth = stroke.width / styleScale(stroke)
+        if stroke.tool == .arrow { (model.arrowStartHead, model.arrowEndHead) = (stroke.startHead, stroke.endHead) }
+        if [.rectangle, .ellipse].contains(stroke.tool) { model.fillsShapes = stroke.isFilled }
         isAdoptingStyle = false
     }
+
+    /// 帯で矢印の両端や塗りつぶしを切り替えたとき
+    func applyOptionsToSelected() { restyleSelected(with: store.config) }
 
     private func restyleSelected(with config: Config) {
         guard !isAdoptingStyle, let index = selected, strokes.indices.contains(index) else { return }
         var stroke = strokes[index]
         let color = (NSColor(hex: config.strokeColor) ?? stroke.color).withAlphaComponent(stroke.color.alphaComponent)
         let width = config.clampedStrokeWidth * styleScale(stroke)
-        guard color.hex != stroke.color.hex || width != stroke.width else { return }
-        (stroke.color, stroke.width) = (color, width)
+        let heads = stroke.tool == .arrow ? (model.arrowStartHead, model.arrowEndHead) : (stroke.startHead, stroke.endHead)
+        let isFilled = [.rectangle, .ellipse].contains(stroke.tool) ? model.fillsShapes : stroke.isFilled
+        guard color.hex != stroke.color.hex || width != stroke.width || heads != (stroke.startHead, stroke.endHead)
+            || isFilled != stroke.isFilled else { return }
+        (stroke.color, stroke.width, stroke.startHead, stroke.endHead, stroke.isFilled) = (color, width, heads.0, heads.1, isFilled)
         if !isRestyling {
             (undoStack, redoStack, isRestyling) = (undoStack + [strokes], [], true)
         }
@@ -367,6 +409,20 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             NSColor.white.setStroke()
             outline.stroke()
             outline.setLineDash([4, 3], count: 2, phase: 3.5)
+            NSColor.systemBlue.setStroke()
+            outline.stroke()
+            // 大きさを変えるつまみ
+            (handleBox(of: strokes[index]).map(corners(of:)) ?? []).forEach { corner in
+                let knob = NSBezierPath(rect: NSRect(x: corner.x - 4, y: corner.y - 4, width: 8, height: 8))
+                NSColor.white.setFill()
+                knob.fill()
+                knob.lineWidth = 1.5
+                knob.stroke()
+            }
+        }
+        if let hoverRect {
+            let outline = NSBezierPath(rect: hoverRect.insetBy(dx: 1.5, dy: 1.5))
+            outline.lineWidth = 3
             NSColor.systemBlue.setStroke()
             outline.stroke()
         }

@@ -177,6 +177,15 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
 
         view.begin(at: CGPoint(x: 50, y: 50))
         view.end()
+        // 右上のつまみを引くと、左下の角を軸に大きくなる
+        view.begin(at: CGPoint(x: 80, y: 80))
+        view.drag(to: CGPoint(x: 140, y: 110))
+        view.end()
+        #expect(view.strokes[0].points == [CGPoint(x: 20, y: 20), CGPoint(x: 140, y: 110)])
+        // 帯の「塗りつぶす」は、選んでいるものに効く
+        model.fillsShapes = true
+        view.applyOptionsToSelected()
+        #expect(view.strokes[0].isFilled && model.canUndo)
         view.keyDown(with: try key(kVK_Delete))
         #expect(view.strokes.isEmpty)
         _ = window
