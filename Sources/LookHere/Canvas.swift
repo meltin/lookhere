@@ -465,7 +465,9 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         if let index = selected, strokes.indices.contains(index) {
             // 枠は、つまみのある四隅を通る実線。つまみのないもの（テキスト・番号）は、少し外側を囲む
             let box = handleBox(of: strokes[index])
-            let outline = NSBezierPath(rect: box ?? frame(of: strokes[index]).insetBy(dx: -4, dy: -4))
+            // つまみのある四角は角をつまみが隠す。つまみのないものは、打っているときの枠と同じ丸みにする
+            let outline = box.map { NSBezierPath(rect: $0) } ?? NSBezierPath(
+                roundedRect: frame(of: strokes[index]).insetBy(dx: -6, dy: -6), xRadius: Self.cornerRadius, yRadius: Self.cornerRadius)
             outline.lineWidth = 2.5
             Self.accent.setStroke()
             outline.stroke()
