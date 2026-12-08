@@ -284,6 +284,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard let toolbar, let canvas, let canvasView else { return }
         if toolbar.isVisible {
             toolbar.orderOut(nil)
+            model.showsOptions = false
             canvas.orderOut(nil)
             canvasView.clearAll() // 閉じたら描いたものは捨てる
             if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
@@ -343,7 +344,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         switch type {
         case .leftMouseDown:
             // 押した時点の判定を、離すまで保つ。ツールバーの上と別の画面は素通し
-            let toolbarArea = toolbar.frame.insetBy(dx: ToolbarView.shadowInset, dy: ToolbarView.shadowInset)
+            let wholeArea = toolbar.frame.insetBy(dx: ToolbarView.shadowInset, dy: ToolbarView.shadowInset)
+            // 色と太さの帯が隠れている間は、その場所にも描ける
+            let hidden = model.showsOptions ? 0 : ToolbarView.optionsThickness
+            let toolbarArea = switch store.config.toolbarEdge {
+            case .right: wholeArea.divided(atDistance: hidden, from: .minXEdge).remainder
+            case .left: wholeArea.divided(atDistance: hidden, from: .maxXEdge).remainder
+            case .top: wholeArea.divided(atDistance: hidden, from: .minYEdge).remainder
+            case .bottom: wholeArea.divided(atDistance: hidden, from: .maxYEdge).remainder
+            }
             // 更新の案内など、自分のほかの窓の上も素通しにする（押せなくならないように）
             let isOnOtherWindow = NSApp.windows.contains {
                 $0.isVisible && $0 !== canvas && $0 !== ring && $0 !== toolbar && $0.frame.contains(point)

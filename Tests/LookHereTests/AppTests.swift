@@ -114,6 +114,22 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
     }
 }
 
+@MainActor @Test func optionsStripShowsOnPickAndHidesWhenDrawingStarts() async throws {
+    try await withTemporaryStore { store in
+        let model = ToolbarModel()
+        let (view, window) = makeCanvas(store: store, model: model)
+        model.pick(.arrow)
+        #expect(model.tool == .arrow && model.showsOptions)
+        model.pick(.arrow) // 選択中のツールをもう一度押すと隠れる
+        #expect(!model.showsOptions)
+        view.keyDown(with: try key(kVK_ANSI_H))
+        #expect(model.tool == .highlighter && model.showsOptions)
+        view.begin(at: CGPoint(x: 20, y: 20))
+        #expect(!model.showsOptions)
+        _ = window
+    }
+}
+
 @MainActor @Test func singleKeysSwitchToolsAndEscapeCloses() async throws {
     try await withTemporaryStore { store in
         let model = ToolbarModel()

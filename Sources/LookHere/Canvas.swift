@@ -51,6 +51,7 @@ final class CanvasView: NSView {
             onClose()
         } else if let tool = Tool.allCases.first(where: { $0.keyCode == Int(event.keyCode) }) {
             model.tool = tool
+            model.showsOptions = true
         }
     }
 
@@ -61,6 +62,7 @@ final class CanvasView: NSView {
     override func mouseUp(with event: NSEvent) { end() }
 
     func begin(at point: CGPoint) {
+        model.showsOptions = false // 描いている間は、色と太さの帯で画面を隠さない
         let config = store.config
         let isHighlighter = model.tool == .highlighter
         let color = isHighlighter
