@@ -9,7 +9,7 @@ final class ToolbarHostingView: NSHostingView<ToolbarView> {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let overlayBehavior: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
     private let store = SettingsStore()
     private let model = ToolbarModel()
@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var tap: CFMachPort?
     private var isTapDrawing = false
     private var didPromptAccessibility = false
+    private var activationRequest = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMainMenu()
@@ -164,14 +165,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         toolbar.setFrame(NSRect(origin: origin, size: size), display: true)
     }
 
-    // メニューバーには出ないが、設定の入力欄で ⌘X / ⌘C / ⌘V / ⌘A を効かせるために要る
+    // 設定の入力欄で ⌘X / ⌘C / ⌘V / ⌘A を効かせるために要る
     private func makeMainMenu() -> NSMenu {
         let edit = NSMenu(title: "編集")
         edit.addItem(withTitle: "カット", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
         edit.addItem(withTitle: "コピー", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         edit.addItem(withTitle: "ペースト", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "すべてを選択", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        // 設定の窓が開いている間はメニューバーに出る。先頭の項目はアプリのメニューとして扱われる
+        let app = NSMenu()
+        app.addItem(withTitle: "LookHere を終了", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let main = NSMenu()
+        main.addItem(withTitle: "LookHere", action: nil, keyEquivalent: "").submenu = app
         main.addItem(withTitle: "編集", action: nil, keyEquivalent: "").submenu = edit
         return main
     }
@@ -215,6 +220,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             window.title = "LookHere の設定"
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
+            window.delegate = self
             return window
         }()
         settingsWindow = window
@@ -222,8 +228,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !window.isVisible, let area = cursorScreen?.visibleFrame {
             window.setFrameOrigin(NSPoint(x: area.midX - window.frame.width / 2, y: area.midY - window.frame.height / 2))
         }
-        NSApp.activate()
-        window.makeKeyAndOrderFront(nil)
+        // 設定の窓が開いている間だけ、普通のアプリになる（Ripcord と同じやり方）。
+        // Dock に出ないアプリは「手前に出たい」と頼むことしかできず、使用中のアプリに負けて裏に出る
+        NSApp.setActivationPolicy(.regular)
+        bringForward(window)
+    }
+
+    /// 窓を手前に出し、アプリを前面にするよう頼む。まず開いた操作の中ですぐ頼み（いちばん通りやすい）、
+    /// 通らなければ1秒ほど頼み直す。アプリの種類の切り替えが効くのは run loop の次の周で、
+    /// 頼みが負けると、窓は使用中のアプリの裏に灰色のまま残り、キーもそちらへ行く
+    private func bringForward(_ target: NSWindow) {
+        activationRequest += 1
+        let request = activationRequest
+        let previous = NSWorkspace.shared.frontmostApplication
+        func attempt() {
+            NSApp.activate()
+            target.orderFrontRegardless() // 頼みが断られても、ほかのアプリの窓より手前には出す
+            target.makeKey()
+        }
+        attempt()
+        Task {
+            for _ in 1..<10 {
+                try? await Task.sleep(for: .milliseconds(100))
+                let front = NSWorkspace.shared.frontmostApplication
+                guard request == activationRequest, target.isVisible,
+                      !NSApp.isActive || !target.isKeyWindow,
+                      // 依頼者が別のアプリへ移ったなら、追いかけない
+                      front == previous || front == .current else { return }
+                attempt()
+            }
+        }
+    }
+
+    // 設定の窓を閉じたら、Dock に出ないアプリに戻る
+    func windowWillClose(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+        // アプリの切り替え（AltTab など）は、前面から外れたときに種類を見直す。これがないと、窓のないまま一覧に残る
+        NSApp.deactivate()
     }
 
     // 出している間は描く、閉じたら普段の操作に戻る
