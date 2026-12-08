@@ -101,11 +101,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    /// ツールバーが実際に占めている場所。色と太さの帯が隠れている間は、帯の分を除く（そこには描ける）
+    private func toolbarArea(of toolbar: NSWindow) -> NSRect {
+        let whole = toolbar.frame.insetBy(dx: ToolbarView.shadowInset, dy: ToolbarView.shadowInset)
+        let hidden = model.showsOptions ? 0 : ToolbarView.optionsThickness
+        return switch store.config.toolbarEdge {
+        case .right: whole.divided(atDistance: hidden, from: .minXEdge).remainder
+        case .left: whole.divided(atDistance: hidden, from: .maxXEdge).remainder
+        case .top: whole.divided(atDistance: hidden, from: .minYEdge).remainder
+        case .bottom: whole.divided(atDistance: hidden, from: .maxYEdge).remainder
+        }
+    }
+
     // 描いている間は、タップが受け取った位置をそのまま渡す。
     // 横取りしたイベントは NSEvent.mouseLocation に反映されず、輪が置き去りになるため
     private func moveRing(to location: NSPoint? = nil) {
         guard let ring else { return }
         let p = location ?? NSEvent.mouseLocation
+        // ツールバーの上では輪を消す。ボタンに重なって邪魔になり、窓の重なり順で裏に回ることもある
+        let isOverToolbar = toolbar.map { $0.isVisible && toolbarArea(of: $0).contains(p) } ?? false
+        ring.alphaValue = isOverToolbar ? 0 : 1
         ring.setFrameOrigin(NSPoint(x: p.x - ring.frame.width / 2, y: p.y - ring.frame.height / 2))
     }
 
@@ -134,6 +149,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.hasShadow = false // 影はガラスが自分で描く
         panel.appearance = NSAppearance(named: .darkAqua)
         panel.isMovableByWindowBackground = true
+        // Dock に出ないアプリは前面にならないので、そのままだとボタンの説明（ショートカット付き）が出ない
+        panel.allowsToolTipsWhenApplicationIsInactive = true
         panel.level = .statusBar
         panel.collectionBehavior = overlayBehavior
         panel.contentView = ToolbarHostingView(rootView: ToolbarView(
@@ -357,15 +374,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         switch type {
         case .leftMouseDown:
             // 押した時点の判定を、離すまで保つ。ツールバーの上と別の画面は素通し
-            let wholeArea = toolbar.frame.insetBy(dx: ToolbarView.shadowInset, dy: ToolbarView.shadowInset)
-            // 色と太さの帯が隠れている間は、その場所にも描ける
-            let hidden = model.showsOptions ? 0 : ToolbarView.optionsThickness
-            let toolbarArea = switch store.config.toolbarEdge {
-            case .right: wholeArea.divided(atDistance: hidden, from: .minXEdge).remainder
-            case .left: wholeArea.divided(atDistance: hidden, from: .maxXEdge).remainder
-            case .top: wholeArea.divided(atDistance: hidden, from: .minYEdge).remainder
-            case .bottom: wholeArea.divided(atDistance: hidden, from: .maxYEdge).remainder
-            }
+            let toolbarArea = toolbarArea(of: toolbar)
             // 更新の案内など、自分のほかの窓の上も素通しにする（押せなくならないように）
             let isOnOtherWindow = NSApp.windows.contains {
                 $0.isVisible && $0 !== canvas && $0 !== ring && $0 !== toolbar && $0.frame.contains(point)

@@ -136,8 +136,6 @@ struct ToolbarView: View {
     // 帯の厚みと、ツールバーとのすき間。隠れている間、この分はクリックを線として扱う
     static let optionsThickness: CGFloat = optionSize + 12 + optionsGap
     private static let optionsGap: CGFloat = 8
-    // ツールバーの長さ。帯がはみ出さないように置くために測る
-    @State private var barLength: CGFloat = 0
     // 帯に並べる色。これ以外の色は設定画面で選ぶ
     private static let swatches = ["#FF3B30", "#FF9500", "#FFCC00", "#34C759", "#007AFF", "#FFFFFF"]
 
@@ -146,37 +144,17 @@ struct ToolbarView: View {
     var body: some View {
         // 帯は画面の内側に出す。隠れている間も場所は空けておく（窓の大きさを変えると、動かした位置がずれる）
         let edge = store.config.toolbarEdge
-        // 帯は、選んでいるツールのボタンの真横に置く
+        // 帯はいつもツールバーの先頭に揃える（ツールごとに場所が変わると落ち着かない）
         let outer = isVertical
-            ? AnyLayout(HStackLayout(alignment: .tool, spacing: Self.optionsGap))
-            : AnyLayout(VStackLayout(alignment: .tool, spacing: Self.optionsGap))
-        let center = toolCenter
-        let (length, vertical) = (barLength, isVertical)
-        // ボタンの中心に帯の中心を合わせる。ツールバーの端からはみ出すときは、端で止める
-        let aligned = options
-            .alignmentGuide(VerticalAlignment.tool) { min(max($0.height / 2, center - (length - $0.height)), center) }
-            .alignmentGuide(HorizontalAlignment.tool) { min(max($0.width / 2, center - (length - $0.width)), center) }
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: Self.optionsGap))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: Self.optionsGap))
         return outer {
-            if edge == .right || edge == .bottom { aligned }
+            if edge == .right || edge == .bottom { options }
             bar
-                .alignmentGuide(VerticalAlignment.tool) { _ in center }
-                .alignmentGuide(HorizontalAlignment.tool) { _ in center }
-                .onGeometryChange(for: CGFloat.self) { vertical ? $0.size.height : $0.size.width } action: { barLength = $0 }
-            if edge == .left || edge == .top { aligned }
+            if edge == .left || edge == .top { options }
         }
         .fixedSize()
         .padding(Self.shadowInset)
-    }
-
-    /// 選んでいるツールのボタンの中心が、ツールバーの先頭からどれだけ離れているか
-    private var toolCenter: CGFloat {
-        // bar の並びと同じ順。nil は区切り線（1 + 余白 4×2）か、ツールではないボタン
-        let slots: [(Tool?, CGFloat)] = [(.select, 36), (nil, 9), (.pen, 36), (nil, 9)]
-            + Tool.groups.flatMap { $0.map { (Optional($0), CGFloat(36)) } + [(nil, 9)] }
-            + [(nil, 36), (.capture, 36)]
-        let target: Tool = Tool.freehand.contains(model.tool) ? .pen : model.tool
-        let index = slots.firstIndex { $0.0 == target } ?? 0
-        return 8 + slots.prefix(index).reduce(0) { $0 + $1.1 + 4 } + 18
     }
 
     private var options: some View {
@@ -352,19 +330,4 @@ final class WidthSliderView: NSView {
         NSColor.labelColor.setFill()
         NSBezierPath(ovalIn: NSRect(x: center.x - knob / 2, y: center.y - knob / 2, width: knob, height: knob)).fill()
     }
-}
-
-// 帯を、選んでいるツールのボタンに揃えるための目印
-private extension VerticalAlignment {
-    enum Tool: AlignmentID {
-        static func defaultValue(in context: ViewDimensions) -> CGFloat { context[VerticalAlignment.center] }
-    }
-    static let tool = VerticalAlignment(Tool.self)
-}
-
-private extension HorizontalAlignment {
-    enum Tool: AlignmentID {
-        static func defaultValue(in context: ViewDimensions) -> CGFloat { context[HorizontalAlignment.center] }
-    }
-    static let tool = HorizontalAlignment(Tool.self)
 }
