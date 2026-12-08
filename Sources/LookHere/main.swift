@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var isTapDrawing = false
     private var didPromptAccessibility = false
     private var activationRequest = 0
+    private var escapeMonitor: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMainMenu()
@@ -49,6 +50,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 return event
             },
         ]
+
+        // 設定の窓を Esc で閉じる。日本語入力の変換中の Esc は、変換の取り消しなので通す
+        escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let isClosing = MainActor.assumeIsolated {
+                guard let window = self?.settingsWindow, event.window === window, Int(event.keyCode) == kVK_Escape,
+                      (window.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
+                window.performClose(nil)
+                return true
+            }
+            return isClosing ? nil : event
+        }
 
         // 起動時に1回、そのあとは設定が変わるたびに反映する（画面からでもファイルからでも同じ道を通る）
         fputs("launch: AXIsProcessTrusted=\(AXIsProcessTrusted())\n", stderr)
