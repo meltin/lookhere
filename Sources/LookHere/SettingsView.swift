@@ -23,11 +23,18 @@ struct SettingsView: View {
             }
             Section("カーソル強調") {
                 Toggle("起動時に表示する", isOn: $store.config.cursorHighlight.enabled)
+                Picker("形", selection: $store.config.cursorHighlight.style) {
+                    Text("輪").tag(Config.CursorHighlight.Style.ring)
+                    Text("線だけ").tag(Config.CursorHighlight.Style.outline)
+                    Text("円").tag(Config.CursorHighlight.Style.disc)
+                }
+                .pickerStyle(.segmented)
                 ColorPicker("色", selection: color(\.cursorHighlight.color), supportsOpacity: false)
                 LabeledContent("大きさ") {
                     Slider(value: $store.config.cursorHighlight.size, in: 32...200, step: 4)
                     Text("\(Int(store.config.cursorHighlight.size))").monospacedDigit().frame(width: 28, alignment: .trailing)
                 }
+                Toggle("クリックした場所に波紋を出す", isOn: $store.config.cursorHighlight.clickRipple)
             }
             Section {
                 TextField("出し入れ", text: $hotkeyDraft)

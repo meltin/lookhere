@@ -8,6 +8,7 @@ import Testing
     #expect(config.toolbarEdge == .top)
     #expect(config.cursorHighlight.size == 100)
     #expect(config.cursorHighlight.enabled == Config().cursorHighlight.enabled)
+    #expect(config.cursorHighlight.style == .ring && !config.cursorHighlight.clickRipple)
     #expect(config.strokeColor == Config().strokeColor)
 }
 
@@ -15,6 +16,8 @@ import Testing
     var config = Config()
     config.hotkey = "ctrl+shift+d"
     config.strokeWidth = 9
+    config.cursorHighlight.style = .disc
+    config.cursorHighlight.clickRipple = true
     #expect(try JSONDecoder().decode(Config.self, from: JSONEncoder().encode(config)) == config)
 }
 

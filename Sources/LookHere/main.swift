@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var applied: Config?
     private var applying: AnyCancellable?
     private var ring: NSWindow?
+    private var ripple: NSWindow?
     private var toolbar: NSPanel?
     private var canvas: CanvasPanel?
     private var canvasView: CanvasView?
@@ -37,25 +38,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMainMenu()
         ring = makeRing()
+        ripple = makeRing()
         toolbar = makeToolbar()
         canvas = makeCanvas()
         statusItem = makeStatusItem()
         installHotKeyHandler()
 
         // 全体監視は自分の窓宛てのイベントを届けないので、描画面の上の分はローカル監視で拾う
-        let moves: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
+        let moves: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .leftMouseDown]
         mouseMonitors = [
-            NSEvent.addGlobalMonitorForEvents(matching: moves) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    self?.moveRing()
-                    self?.updateCaptureHover()
-                }
+            NSEvent.addGlobalMonitorForEvents(matching: moves) { [weak self] event in
+                let isClick = event.type == .leftMouseDown
+                MainActor.assumeIsolated { self?.mouseMoved(isClick: isClick) }
             },
             NSEvent.addLocalMonitorForEvents(matching: moves) { [weak self] event in
-                MainActor.assumeIsolated {
-                    self?.moveRing()
-                    self?.updateCaptureHover()
-                }
+                let isClick = event.type == .leftMouseDown
+                MainActor.assumeIsolated { self?.mouseMoved(isClick: isClick) }
                 return event
             },
         ]
@@ -86,8 +84,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             ring.setContentSize(NSSize(width: size, height: size))
             layer.cornerRadius = size / 2
             layer.borderColor = color.cgColor
-            layer.backgroundColor = color.withAlphaComponent(0.2).cgColor
+            let (border, fill): (CGFloat, CGFloat) = switch config.cursorHighlight.style {
+            case .ring: (4, 0.2)
+            case .outline: (4, 0)
+            case .disc: (0, 0.4)
+            }
+            layer.borderWidth = border
+            layer.backgroundColor = color.withAlphaComponent(fill).cgColor
             moveRing()
+            // 波紋は輪より一回り大きい、縁だけの円
+            if let ripple, let wave = ripple.contentView?.layer {
+                ripple.setContentSize(NSSize(width: size * 1.4, height: size * 1.4))
+                wave.cornerRadius = size * 0.7
+                wave.borderWidth = 3
+                wave.borderColor = color.cgColor
+                wave.opacity = 0
+            }
         }
         // ツールバーのボタンで切り替えた状態を、関係ない設定の変更で戻さない
         if old?.cursorHighlight.enabled != config.cursorHighlight.enabled {
@@ -153,6 +165,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .top: whole.divided(atDistance: hidden, from: .minYEdge).remainder
         case .bottom: whole.divided(atDistance: hidden, from: .maxYEdge).remainder
         }
+    }
+
+    private func mouseMoved(isClick: Bool) {
+        moveRing()
+        updateCaptureHover()
+        if isClick { showRipple() }
+    }
+
+    /// クリックした場所から広がって消える波紋。線を描くクリックはタップが横取りするので、ここには来ない
+    private func showRipple() {
+        let p = NSEvent.mouseLocation
+        let isOverToolbar = toolbar.map { $0.isVisible && toolbarArea(of: $0).contains(p) } ?? false
+        guard model.cursorHighlight, store.config.cursorHighlight.clickRipple, !isOverToolbar,
+              let ripple, let wave = ripple.contentView?.layer else { return }
+        ripple.setFrameOrigin(NSPoint(x: p.x - ripple.frame.width / 2, y: p.y - ripple.frame.height / 2))
+        ripple.orderFrontRegardless()
+        let grow = CABasicAnimation(keyPath: "transform.scale")
+        (grow.fromValue, grow.toValue) = (0.3, 1)
+        let fade = CABasicAnimation(keyPath: "opacity")
+        (fade.fromValue, fade.toValue) = (1, 0)
+        let group = CAAnimationGroup()
+        group.animations = [grow, fade]
+        group.duration = 0.45
+        group.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        wave.add(group, forKey: "ripple")
     }
 
     // 描いている間は、タップが受け取った位置をそのまま渡す。
@@ -532,6 +569,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             ring?.orderFrontRegardless()
         } else {
             ring?.orderOut(nil)
+            ripple?.orderOut(nil)
         }
     }
 
