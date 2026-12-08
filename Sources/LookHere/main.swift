@@ -133,6 +133,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             store: store,
             model: model,
             onCursorHighlight: { [weak self] in self?.setCursorHighlight(self?.model.cursorHighlight == false) },
+            onUndo: { [weak self] in self?.canvasView?.undo() },
+            onRedo: { [weak self] in self?.canvasView?.redo() },
             onClearAll: { [weak self] in self?.canvasView?.clearAll() },
             onSettings: { [weak self] in self?.openSettings() },
             onClose: { [weak self] in self?.toggleToolbar() }
@@ -286,7 +288,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             toolbar.orderOut(nil)
             model.showsOptions = false
             canvas.orderOut(nil)
-            canvasView.clearAll() // 閉じたら描いたものは捨てる
+            canvasView.reset() // 閉じたら描いたものは捨てる
             if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
             isTapDrawing = false
         } else if let screen = cursorScreen {
@@ -305,6 +307,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             canvas.makeFirstResponder(canvasView)
             if toolbar.screen != screen { placeToolbar() }
             toolbar.orderFrontRegardless()
+            model.showsOptions = true // 出した直後は、色と太さの帯も見せる
         }
     }
 
@@ -316,9 +319,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
                                     eventsOfInterest: mask, callback: { _, type, event, _ in
                 let location = event.location
+                let isShift = event.flags.contains(.maskShift)
                 // タップの source はメインの run loop に載せるので、ここはメインスレッド
                 let isSwallowed = MainActor.assumeIsolated {
-                    (NSApp.delegate as? AppDelegate)?.handleTap(type, at: location) ?? false
+                    (NSApp.delegate as? AppDelegate)?.handleTap(type, at: location, isShift: isShift) ?? false
                 }
                 return isSwallowed ? nil : Unmanaged.passUnretained(event)
             }, userInfo: nil)
@@ -332,7 +336,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     /// 描画に使ったら true（下のアプリには渡さない）。迷ったら false で素通しにする
-    private func handleTap(_ type: CGEventType, at location: CGPoint) -> Bool {
+    private func handleTap(_ type: CGEventType, at location: CGPoint, isShift: Bool) -> Bool {
         guard let tap, let canvas, let canvasView, let toolbar, canvas.isVisible,
               let primary = NSScreen.screens.first else { return false }
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
@@ -357,13 +361,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let isOnOtherWindow = NSApp.windows.contains {
                 $0.isVisible && $0 !== canvas && $0 !== ring && $0 !== toolbar && $0.frame.contains(point)
             }
-            isTapDrawing = canvas.frame.contains(point) && !toolbarArea.contains(point) && !isOnOtherWindow
+            // CleanShot X の範囲選択など、ほかのアプリが描画面より手前に出した窓の上も素通しにする
+            let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+            let isUnderAnotherApp = windows.contains { window in
+                guard let pid = window[kCGWindowOwnerPID as String] as? pid_t, pid != getpid(),
+                      window[kCGWindowOwnerName as String] as? String != "Window Server", // カーソルやメニューバーの下地
+                      let layer = window[kCGWindowLayer as String] as? Int, layer > canvas.level.rawValue,
+                      let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+                      let frame = CGRect(dictionaryRepresentation: bounds) else { return false }
+                return frame.contains(location)
+            }
+            isTapDrawing = canvas.frame.contains(point) && !toolbarArea.contains(point) && !isOnOtherWindow && !isUnderAnotherApp
             guard isTapDrawing else { return false }
             canvas.makeKey() // 別の画面をクリックしたあとでも、1文字キーが届くように戻す
             canvasView.begin(at: inCanvas)
         case .leftMouseDragged:
             guard isTapDrawing else { return false }
-            canvasView.drag(to: inCanvas)
+            canvasView.drag(to: inCanvas, constrained: isShift)
             moveRing(to: point)
         case .leftMouseUp:
             guard isTapDrawing else { return false }

@@ -62,6 +62,9 @@ final class ToolbarModel {
     var cursorHighlight = false
     /// 色と太さの帯を出しているか。ツールを選ぶと出て、描き始めると消える
     var showsOptions = false
+    // 矢印の三角を付ける端
+    var arrowStartHead = false
+    var arrowEndHead = true
 
     /// ツールバーのボタンから選ぶ。選択中のツールをもう一度押すと、帯を出し入れする
     func pick(_ tool: Tool) {
@@ -74,6 +77,8 @@ struct ToolbarView: View {
     @ObservedObject var store: SettingsStore
     let model: ToolbarModel
     let onCursorHighlight: () -> Void
+    let onUndo: () -> Void
+    let onRedo: () -> Void
     let onClearAll: () -> Void
     let onSettings: () -> Void
     let onClose: () -> Void
@@ -86,8 +91,8 @@ struct ToolbarView: View {
     private static let optionsGap: CGFloat = 8
     // 帯に並べる色。これ以外の色は設定画面で選ぶ
     private static let swatches = ["#FF3B30", "#FF9500", "#FFCC00", "#34C759", "#007AFF", "#FFFFFF"]
-    // 帯の長さがツールバーと揃う長さ（ツールバー 422 − 色 6 つ・区切り・見本の点・間隔）
-    private static let sliderLength: CGFloat = 129
+    // 帯の長さがツールバーと揃う長さ（ツールバー 502 − 色 6 つ・区切り・見本の点・間隔）
+    private static let sliderLength: CGFloat = 209
 
     private var isVertical: Bool { store.config.toolbarEdge.isVertical }
 
@@ -121,13 +126,14 @@ struct ToolbarView: View {
                 .accessibilityLabel("色 \(hex)")
             }
             separator
-            // 縦置きでは横のスライダーを 90 度回す（上へ動かすと太くなる）
-            // step を付けると目盛りの点が並ぶので、丸めは自分でする
-            Slider(value: Binding(get: { store.config.strokeWidth }, set: { store.config.strokeWidth = $0.rounded() }), in: 1...20)
-                .controlSize(.small)
-                .frame(width: Self.sliderLength)
-                .rotationEffect(.degrees(isVertical ? -90 : 0))
-                .frame(width: isVertical ? 36 : Self.sliderLength, height: isVertical ? Self.sliderLength : 36)
+            if model.tool == .arrow {
+                ToolButton(symbol: "arrowtriangle.backward", label: "始点に三角を付ける", isSelected: model.arrowStartHead) { model.arrowStartHead.toggle() }
+                ToolButton(symbol: "arrowtriangle.forward", label: "終点に三角を付ける", isSelected: model.arrowEndHead) { model.arrowEndHead.toggle() }
+            }
+            // 矢印のときは、三角のボタン 2 つの分だけ短くする
+            let length = Self.sliderLength - (model.tool == .arrow ? 80 : 0)
+            WidthSlider(value: $store.config.strokeWidth)
+                .frame(width: isVertical ? 36 : length, height: isVertical ? length : 36)
                 .accessibilityLabel("太さ")
             // 今の太さの見本
             Circle().fill(.primary)
@@ -148,6 +154,8 @@ struct ToolbarView: View {
             }
             separator
             ToolButton(symbol: "cursorarrow.rays", label: "カーソル強調", isSelected: model.cursorHighlight, action: onCursorHighlight)
+            ToolButton(symbol: "arrow.uturn.backward", label: "取り消す (⌘Z)", action: onUndo)
+            ToolButton(symbol: "arrow.uturn.forward", label: "やり直す (⇧⌘Z)", action: onRedo)
             ToolButton(symbol: "trash", label: "全消去", action: onClearAll)
             separator
             ToolButton(symbol: "gearshape", label: "設定 (⌘,)", action: onSettings)
@@ -187,5 +195,55 @@ private struct ToolButton: View {
         .onHover { isHovered = $0 }
         .help(label)
         .accessibilityLabel(label)
+    }
+}
+
+/// 太さのスライダー。長いほうの辺に沿って動く（縦なら上が太い）。
+/// SwiftUI の Slider は縦にできず、回して置くとドラッグが追従しないので自前で持つ
+private struct WidthSlider: NSViewRepresentable {
+    @Binding var value: Double
+
+    func makeNSView(context: Context) -> WidthSliderView { WidthSliderView() }
+
+    func updateNSView(_ view: WidthSliderView, context: Context) {
+        view.value = value
+        view.onChange = { value = $0 }
+        view.needsDisplay = true
+    }
+}
+
+final class WidthSliderView: NSView {
+    var value = 4.0
+    var onChange: (Double) -> Void = { _ in }
+    private let range = 1.0...20.0
+    private let knob: CGFloat = 14
+
+    // つまみを掴んでも、ツールバーごと動かさない
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) { track(event) }
+    override func mouseDragged(with event: NSEvent) { track(event) }
+
+    private var isVertical: Bool { bounds.height > bounds.width }
+    private var travel: CGFloat { max((isVertical ? bounds.height : bounds.width) - knob, 1) }
+
+    private func track(_ event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        let ratio = min(max(((isVertical ? point.y : point.x) - knob / 2) / travel, 0), 1)
+        onChange((range.lowerBound + ratio * (range.upperBound - range.lowerBound)).rounded())
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let ratio = (min(max(value, range.lowerBound), range.upperBound) - range.lowerBound) / (range.upperBound - range.lowerBound)
+        let track = isVertical
+            ? NSRect(x: bounds.midX - 2, y: knob / 2, width: 4, height: travel)
+            : NSRect(x: knob / 2, y: bounds.midY - 2, width: travel, height: 4)
+        NSColor.labelColor.withAlphaComponent(0.25).setFill()
+        NSBezierPath(roundedRect: track, xRadius: 2, yRadius: 2).fill()
+        let center = isVertical
+            ? NSPoint(x: bounds.midX, y: knob / 2 + travel * ratio)
+            : NSPoint(x: knob / 2 + travel * ratio, y: bounds.midY)
+        NSColor.labelColor.setFill()
+        NSBezierPath(ovalIn: NSRect(x: center.x - knob / 2, y: center.y - knob / 2, width: knob, height: knob)).fill()
     }
 }

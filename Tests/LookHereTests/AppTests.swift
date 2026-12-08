@@ -130,6 +130,26 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
     }
 }
 
+@MainActor @Test func undoAndRedoStepThroughStrokesAndClearAll() async throws {
+    try await withTemporaryStore { store in
+        let (view, window) = makeCanvas(store: store, model: ToolbarModel())
+        for x in [20.0, 60.0] {
+            view.begin(at: CGPoint(x: x, y: 20))
+            view.drag(to: CGPoint(x: x, y: 80))
+            view.end()
+        }
+        view.clearAll()
+        #expect(view.strokes.isEmpty)
+        view.undo() // 全消去も取り消せる
+        #expect(view.strokes.count == 2)
+        view.undo()
+        #expect(view.strokes.count == 1)
+        view.redo()
+        #expect(view.strokes.count == 2)
+        _ = window
+    }
+}
+
 @MainActor @Test func singleKeysSwitchToolsAndEscapeCloses() async throws {
     try await withTemporaryStore { store in
         let model = ToolbarModel()

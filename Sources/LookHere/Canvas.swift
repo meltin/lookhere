@@ -11,8 +11,11 @@ final class CanvasView: NSView {
     private let model: ToolbarModel
     private let onSettings: () -> Void
     private let onClose: () -> Void
-    private var strokes: [Stroke] = []
+    private(set) var strokes: [Stroke] = []
     private var current: Stroke?
+    // 取り消しとやり直しのために、変わる前の線の一覧を積む
+    private var undoStack: [[Stroke]] = []
+    private var redoStack: [[Stroke]] = []
     private var isFadeTickScheduled = false
 
     init(store: SettingsStore, model: ToolbarModel, onSettings: @escaping () -> Void, onClose: @escaping () -> Void) {
@@ -30,17 +33,46 @@ final class CanvasView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
 
-    func clearAll() {
-        strokes = []
+    private func commit(_ next: [Stroke]) {
+        undoStack = undoStack + [strokes]
+        redoStack = []
+        strokes = next
         current = nil
         needsDisplay = true
     }
 
-    // ⌘, で設定を開く。⌘ 付きのキーは keyDown より先にここへ来る
+    // 全消去も取り消せる
+    func clearAll() {
+        if !strokes.isEmpty { commit([]) }
+    }
+
+    /// ツールバーを閉じるとき。描いたものも取り消しの履歴も捨てる
+    func reset() {
+        (strokes, current, undoStack, redoStack) = ([], nil, [], [])
+        needsDisplay = true
+    }
+
+    func undo() {
+        guard let previous = undoStack.last else { return }
+        (redoStack, undoStack, strokes) = (redoStack + [strokes], undoStack.dropLast(), previous)
+        needsDisplay = true
+    }
+
+    func redo() {
+        guard let next = redoStack.last else { return }
+        (undoStack, redoStack, strokes) = (undoStack + [strokes], redoStack.dropLast(), next)
+        needsDisplay = true
+    }
+
+    // ⌘, で設定、⌘Z で取り消し、⇧⌘Z でやり直し。⌘ 付きのキーは keyDown より先にここへ来る
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
-        guard modifiers == .command, Int(event.keyCode) == kVK_ANSI_Comma else { return super.performKeyEquivalent(with: event) }
-        onSettings()
+        switch (modifiers, Int(event.keyCode)) {
+        case (.command, kVK_ANSI_Comma): onSettings()
+        case (.command, kVK_ANSI_Z): undo()
+        case ([.command, .shift], kVK_ANSI_Z): redo()
+        default: return super.performKeyEquivalent(with: event)
+        }
         return true
     }
 
@@ -58,7 +90,9 @@ final class CanvasView: NSView {
     // アクセシビリティの許可がないときだけ、窓が直接マウスを受けてここを通る。
     // 許可があるときは窓を素通しにし、AppDelegate のイベントタップが begin / drag / end を呼ぶ
     override func mouseDown(with event: NSEvent) { begin(at: convert(event.locationInWindow, from: nil)) }
-    override func mouseDragged(with event: NSEvent) { drag(to: convert(event.locationInWindow, from: nil)) }
+    override func mouseDragged(with event: NSEvent) {
+        drag(to: convert(event.locationInWindow, from: nil), constrained: event.modifierFlags.contains(.shift))
+    }
     override func mouseUp(with event: NSEvent) { end() }
 
     func begin(at point: CGPoint) {
@@ -70,24 +104,27 @@ final class CanvasView: NSView {
             : NSColor(hex: config.strokeColor) ?? .systemRed
         // 蛍光ペンは文字の高さを覆えるよう、線の 4.5 倍の太さにする
         let width = config.clampedStrokeWidth * (isHighlighter ? 4.5 : 1)
-        current = Stroke(tool: model.tool, points: [point], color: color, width: width)
+        current = Stroke(tool: model.tool, points: [point], color: color, width: width,
+                         startHead: model.arrowStartHead, endHead: model.arrowEndHead)
         needsDisplay = true
     }
 
-    func drag(to point: CGPoint) {
+    /// `constrained` は Shift を押している間。線はまっすぐに、図形は縦横の長さを揃える
+    func drag(to point: CGPoint, constrained: Bool = false) {
         guard let stroke = current, let start = stroke.points.first else { return }
         // 図形は始点と終点だけ、線は通った点をすべて持つ
         let isShape = [.arrow, .rectangle, .ellipse].contains(stroke.tool)
-        current = Stroke(tool: stroke.tool, points: isShape ? [start, point] : stroke.points + [point],
-                         color: stroke.color, width: stroke.width)
+        let end = constrained ? constrainedPoint(tool: stroke.tool, start: start, point: point) : point
+        var next = stroke
+        next.points = isShape || constrained ? [start, end] : stroke.points + [point]
+        current = next
         needsDisplay = true
     }
 
     func end() {
-        guard let stroke = current else { return }
-        strokes = strokes + [Stroke(tool: stroke.tool, points: stroke.points, color: stroke.color, width: stroke.width, finishedAt: Date())]
-        current = nil
-        needsDisplay = true
+        guard var stroke = current else { return }
+        stroke.finishedAt = Date()
+        commit(strokes + [stroke])
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -119,14 +156,19 @@ final class CanvasView: NSView {
             guard first != last else { return }
             path.move(to: first)
             path.line(to: last)
-            let head = NSBezierPath()
-            head.move(to: last)
-            arrowHead(from: first, to: last, length: stroke.width * 4.5).forEach { head.line(to: $0) }
-            head.close()
-            head.lineJoinStyle = .round
-            head.lineWidth = stroke.width
-            head.fill()
-            head.stroke()
+            // 三角は引き終えてから付ける。引いている間は短い線に三角だけが目立つので出さない
+            guard stroke.finishedAt != nil else { break }
+            let ends = (stroke.endHead ? [(first, last)] : []) + (stroke.startHead ? [(last, first)] : [])
+            ends.forEach { from, to in
+                let head = NSBezierPath()
+                head.move(to: to)
+                arrowHead(from: from, to: to, length: stroke.width * 4.5).forEach { head.line(to: $0) }
+                head.close()
+                head.lineJoinStyle = .round
+                head.lineWidth = stroke.width
+                head.fill()
+                head.stroke()
+            }
         case .rectangle, .ellipse:
             let rect = NSRect(x: min(first.x, last.x), y: min(first.y, last.y),
                               width: abs(last.x - first.x), height: abs(last.y - first.y))

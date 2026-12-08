@@ -24,6 +24,13 @@ import Testing
     #expect(external.contains(onExternal) && !builtIn.contains(onExternal))
 }
 
+@Test func shiftSquaresShapesAndStraightensLines() {
+    #expect(constrainedPoint(tool: .rectangle, start: .zero, point: CGPoint(x: 30, y: -10)) == CGPoint(x: 30, y: -30))
+    // ほぼ水平の線は、長さを保ったまま水平になる
+    let end = constrainedPoint(tool: .pen, start: .zero, point: CGPoint(x: 100, y: 5))
+    #expect(abs(end.y) < 1e-9 && abs(end.x - hypot(100, 5)) < 1e-9)
+}
+
 @Test func fadeOpacityHoldsThenFadesToZero() {
     #expect(fadeOpacity(age: 0) == 1)
     #expect(fadeOpacity(age: 1.5) == 1)
