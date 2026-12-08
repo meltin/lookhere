@@ -284,6 +284,16 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
     #expect(after.width > before * 1.5)
     #expect(abs(after.points[0].x - after.width * 2.2 - 91) < 0.01)
     #expect(abs(store.config.strokeWidth - after.width) < 0.01, "\(store.config.strokeWidth) \(after.width)") // 帯の太さにも映る
+    // スライダーの上限（20）を超えて大きくでき、色を変えても大きさは保たれる
+    view.begin(at: CGPoint(x: after.points[0].x + after.width * 2.2, y: after.points[0].y + after.width * 2.2))
+    view.drag(to: CGPoint(x: 400, y: 400))
+    view.end()
+    let large = view.strokes[0].width
+    #expect(large > 20)
+    store.config.strokeColor = "#34C759"
+    #expect(view.strokes[0].width == large && view.strokes[0].color.hex == "#34C759")
+    view.undo()
+    view.undo()
     view.undo()
     #expect(view.strokes[0].width == before)
     _ = window

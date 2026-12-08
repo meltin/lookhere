@@ -329,9 +329,9 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     private func rescaled(_ stroke: Stroke, anchor: CGPoint, corner: CGPoint, to point: CGPoint) -> Stroke {
         let scale = hypot(point.x - anchor.x, point.y - anchor.y) / max(hypot(corner.x - anchor.x, corner.y - anchor.y), 1)
         var next = stroke
-        // 文字の大きさは 10 + 太さ × 3、番号の半径は 太さ × 2.2。帯のスライダーと同じ 1〜20 に収める
+        // 文字の大きさは 10 + 太さ × 3、番号の半径は 太さ × 2.2。大きいほうには限りを付けない
         let width = stroke.tool == .text ? ((10 + stroke.width * 3) * scale - 10) / 3 : counterRadius(stroke) * scale / 2.2
-        next.width = min(max(width, 1), 20)
+        next.width = max(width, 1)
         let size = frame(of: next).size
         let origin = CGPoint(x: corner.x > anchor.x ? anchor.x : anchor.x - size.width, y: corner.y > anchor.y ? anchor.y : anchor.y - size.height)
         // テキストは左下、番号は中心が位置
@@ -365,7 +365,9 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         guard !isAdoptingStyle, model.tool == .select, let index = selected, strokes.indices.contains(index) else { return }
         var stroke = strokes[index]
         let color = (NSColor(hex: config.strokeColor) ?? stroke.color).withAlphaComponent(stroke.color.alphaComponent)
-        let width = config.clampedStrokeWidth * styleScale(stroke)
+        // 太さは、スライダーを動かしたときだけ変える。色などを変えただけでは、つまみで広げた大きさを保つ
+        // （この時点の store.config は、まだ変わる前の値）
+        let width = config.strokeWidth == store.config.strokeWidth ? stroke.width : config.clampedStrokeWidth * styleScale(stroke)
         let heads = stroke.tool == .arrow ? (model.arrowStartHead, model.arrowEndHead) : (stroke.startHead, stroke.endHead)
         let isFilled = [.rectangle, .ellipse].contains(stroke.tool) ? model.fillsShapes : stroke.isFilled
         let mosaic = stroke.tool == .mosaic ? MosaicLook(style: config.mosaicStyle, strength: config.clampedMosaicStrength) : stroke.mosaic
