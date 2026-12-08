@@ -2,26 +2,26 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleExecutable</key>
+	<string>LookHere</string>
 	<key>CFBundleIdentifier</key>
 	<string>io.github.meltin.lookhere</string>
 	<key>CFBundleName</key>
 	<string>LookHere</string>
-	<key>CFBundleExecutable</key>
-	<string>LookHere</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.1.0</string>
+	<string>0.1.1</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>2</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>26.0</string>
 	<key>LSUIElement</key>
 	<true/>
-	<key>SUFeedURL</key>
-	<string>https://github.com/meltin/lookhere/releases/latest/download/appcast.xml</string>
 	<key>SUEnableAutomaticChecks</key>
 	<true/>
+	<key>SUFeedURL</key>
+	<string>https://github.com/meltin/lookhere/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>
 	<string>LWfYGNzHZn1TpQOj8es9aaG3VEikfJBOQ8nS4Kez9M4=</string>
 </dict>
