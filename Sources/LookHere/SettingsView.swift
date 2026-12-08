@@ -1,0 +1,64 @@
+import SwiftUI
+
+struct SettingsView: View {
+    @ObservedObject var store: SettingsStore
+    @State private var hotkeyDraft = ""
+
+    var body: some View {
+        Form {
+            Section("ツールバー") {
+                Picker("位置", selection: $store.config.toolbarEdge) {
+                    ForEach(ToolbarEdge.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            }
+            Section("線") {
+                ColorPicker("ペンと図形の色", selection: color(\.strokeColor), supportsOpacity: false)
+                LabeledContent("太さ") {
+                    Slider(value: $store.config.strokeWidth, in: 1...20, step: 1)
+                    Text("\(Int(store.config.strokeWidth))").monospacedDigit().frame(width: 28, alignment: .trailing)
+                }
+                ColorPicker("蛍光ペンの色", selection: color(\.highlighterColor), supportsOpacity: false)
+            }
+            Section("カーソル強調") {
+                Toggle("起動時に表示する", isOn: $store.config.cursorHighlight.enabled)
+                ColorPicker("色", selection: color(\.cursorHighlight.color), supportsOpacity: false)
+                LabeledContent("大きさ") {
+                    Slider(value: $store.config.cursorHighlight.size, in: 32...200, step: 4)
+                    Text("\(Int(store.config.cursorHighlight.size))").monospacedDigit().frame(width: 28, alignment: .trailing)
+                }
+            }
+            Section {
+                TextField("出し入れ", text: $hotkeyDraft)
+                    .onSubmit { if parseHotkey(hotkeyDraft) != nil { store.config.hotkey = hotkeyDraft } }
+                if parseHotkey(hotkeyDraft) == nil {
+                    Text("読めない書き方です。修飾キー（cmd / ctrl / option / shift）と、英数字・tab・space のどれかを + でつなぎます。")
+                        .font(.footnote).foregroundStyle(.red)
+                }
+            } header: {
+                Text("ショートカット")
+            } footer: {
+                Text("例: option+tab、ctrl+shift+d。Return で反映します。")
+            }
+            Section {
+                LabeledContent("設定ファイル", value: store.url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
+                if let error = store.fileError {
+                    Text(error).font(.footnote).foregroundStyle(.red)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 440)
+        .fixedSize(horizontal: false, vertical: true)
+        .onAppear { hotkeyDraft = store.config.hotkey }
+        .onChange(of: store.config.hotkey) { _, new in hotkeyDraft = new }
+    }
+
+    // 設定ファイルには "#RRGGBB" で持ち、画面では色として見せる
+    private func color(_ keyPath: WritableKeyPath<Config, String>) -> Binding<Color> {
+        Binding(
+            get: { Color(nsColor: NSColor(hex: store.config[keyPath: keyPath]) ?? .black) },
+            set: { store.config[keyPath: keyPath] = NSColor($0).hex }
+        )
+    }
+}

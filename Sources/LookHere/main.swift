@@ -1,0 +1,261 @@
+import AppKit
+import Carbon.HIToolbox
+import Combine
+import SwiftUI
+
+final class ToolbarHostingView: NSHostingView<ToolbarView> {
+    // アプリが手前にいなくても、最初のクリックでボタンを押せるようにする
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let overlayBehavior: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+    private let store = SettingsStore()
+    private let model = ToolbarModel()
+    private var applied: Config?
+    private var applying: AnyCancellable?
+    private var ring: NSWindow?
+    private var toolbar: NSPanel?
+    private var canvas: CanvasPanel?
+    private var canvasView: CanvasView?
+    private var settingsWindow: NSWindow?
+    private var statusItem: NSStatusItem?
+    private var edgeMenu: NSMenu?
+    private var mouseMonitors: [Any?] = []
+    private var hotKeyRef: EventHotKeyRef?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        ring = makeRing()
+        toolbar = makeToolbar()
+        canvas = makeCanvas()
+        statusItem = makeStatusItem()
+        installHotKeyHandler()
+
+        // 全体監視は自分の窓宛てのイベントを届けないので、描画面の上の分はローカル監視で拾う
+        let moves: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
+        mouseMonitors = [
+            NSEvent.addGlobalMonitorForEvents(matching: moves) { [weak self] _ in
+                MainActor.assumeIsolated { self?.moveRing() }
+            },
+            NSEvent.addLocalMonitorForEvents(matching: moves) { [weak self] event in
+                MainActor.assumeIsolated { self?.moveRing() }
+                return event
+            },
+        ]
+
+        // 起動時に1回、そのあとは設定が変わるたびに反映する（画面からでもファイルからでも同じ道を通る）
+        applying = store.$config.removeDuplicates().sink { [weak self] config in self?.apply(config) }
+    }
+
+    private func apply(_ config: Config) {
+        let old = applied
+        applied = config
+
+        if let ring, let layer = ring.contentView?.layer {
+            let size = config.clampedRingSize
+            let color = NSColor(hex: config.cursorHighlight.color) ?? .systemYellow
+            ring.setContentSize(NSSize(width: size, height: size))
+            layer.cornerRadius = size / 2
+            layer.borderColor = color.cgColor
+            layer.backgroundColor = color.withAlphaComponent(0.2).cgColor
+            moveRing()
+        }
+        // ツールバーのボタンで切り替えた状態を、関係ない設定の変更で戻さない
+        if old?.cursorHighlight.enabled != config.cursorHighlight.enabled {
+            setCursorHighlight(config.cursorHighlight.enabled)
+        }
+        if old?.toolbarEdge != config.toolbarEdge {
+            edgeMenu?.items.forEach { $0.state = ($0.representedObject as? String) == config.toolbarEdge.rawValue ? .on : .off }
+            // SwiftUI が縦横を組み替えたあとの大きさで置き直す
+            Task { self.placeToolbar() }
+        }
+        if old?.hotkey != config.hotkey {
+            registerHotKey(config.hotkey)
+        }
+    }
+
+    private func moveRing() {
+        guard let ring else { return }
+        let p = NSEvent.mouseLocation
+        ring.setFrameOrigin(NSPoint(x: p.x - ring.frame.width / 2, y: p.y - ring.frame.height / 2))
+    }
+
+    // カーソル強調: マウス操作を下に通す小さな窓をカーソルに追従させる。色と大きさは apply で入れる
+    private func makeRing() -> NSWindow {
+        let window = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = false
+        window.ignoresMouseEvents = true
+        window.level = .statusBar
+        window.collectionBehavior = overlayBehavior
+        let view = NSView()
+        view.wantsLayer = true
+        view.layer?.borderWidth = 4
+        window.contentView = view
+        return window
+    }
+
+    private func makeToolbar() -> NSPanel {
+        let panel = NSPanel(contentRect: .zero, styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
+        panel.isFloatingPanel = true
+        panel.hidesOnDeactivate = false
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false // 影はガラスが自分で描く
+        panel.appearance = NSAppearance(named: .darkAqua)
+        panel.isMovableByWindowBackground = true
+        panel.level = .statusBar
+        panel.collectionBehavior = overlayBehavior
+        panel.contentView = ToolbarHostingView(rootView: ToolbarView(
+            store: store,
+            model: model,
+            onCursorHighlight: { [weak self] in self?.setCursorHighlight(self?.model.cursorHighlight == false) },
+            onClearAll: { [weak self] in self?.canvasView?.clearAll() },
+            onSettings: { [weak self] in self?.openSettings() },
+            onClose: { [weak self] in self?.toggleToolbar() }
+        ))
+        return panel
+    }
+
+    // 描画面: 出ている間だけマウスとキーを受ける。ツールバーと輪より1段下に置く
+    private func makeCanvas() -> CanvasPanel {
+        let panel = CanvasPanel(contentRect: .zero, styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.hidesOnDeactivate = false
+        panel.acceptsMouseMovedEvents = true
+        // 透明な窓はクリックが下へ抜けることがある。明示して受け取る（CanvasView の薄い塗りも同じ目的）
+        panel.ignoresMouseEvents = false
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue - 1)
+        panel.collectionBehavior = overlayBehavior
+        let view = CanvasView(store: store, model: model, onSettings: { [weak self] in self?.openSettings() }, onClose: { [weak self] in self?.toggleToolbar() })
+        panel.contentView = view
+        canvasView = view
+        return panel
+    }
+
+    private var cursorScreen: NSScreen? {
+        let mouse = NSEvent.mouseLocation
+        return NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
+    }
+
+    // カーソルのある画面の、選んだ辺の中央に置く。そこからはドラッグで動かせる
+    private func placeToolbar() {
+        guard let toolbar, let host = toolbar.contentView else { return }
+        host.layoutSubtreeIfNeeded()
+        let size = host.fittingSize
+        guard let area = cursorScreen?.visibleFrame else { return }
+        let margin = 12 - ToolbarView.shadowInset
+        let origin = switch store.config.toolbarEdge {
+        case .top: NSPoint(x: area.midX - size.width / 2, y: area.maxY - size.height - margin)
+        case .bottom: NSPoint(x: area.midX - size.width / 2, y: area.minY + margin)
+        case .left: NSPoint(x: area.minX + margin, y: area.midY - size.height / 2)
+        case .right: NSPoint(x: area.maxX - size.width - margin, y: area.midY - size.height / 2)
+        }
+        toolbar.setFrame(NSRect(origin: origin, size: size), display: true)
+    }
+
+    private func makeStatusItem() -> NSStatusItem {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        item.button?.image = NSImage(systemSymbolName: "eye", accessibilityDescription: "LookHere")
+        let menu = NSMenu()
+        menu.addItem(withTitle: "ツールバーを出す／隠す", action: #selector(toggleToolbar), keyEquivalent: "").target = self
+        let edges = NSMenu()
+        for edge in ToolbarEdge.allCases {
+            let edgeItem = edges.addItem(withTitle: edge.label, action: #selector(selectEdge(_:)), keyEquivalent: "")
+            edgeItem.target = self
+            edgeItem.representedObject = edge.rawValue
+        }
+        menu.addItem(withTitle: "ツールバーの位置", action: nil, keyEquivalent: "").submenu = edges
+        edgeMenu = edges
+        menu.addItem(withTitle: "設定…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "LookHere を終了", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        item.menu = menu
+        return item
+    }
+
+    @objc func selectEdge(_ sender: NSMenuItem) {
+        guard let edge = (sender.representedObject as? String).flatMap(ToolbarEdge.init) else { return }
+        store.config.toolbarEdge = edge
+    }
+
+    @objc func openSettings() {
+        // 描画面は設定の窓より手前にあるので、出ていれば先に閉じる
+        if toolbar?.isVisible == true { toggleToolbar() }
+        let window = settingsWindow ?? {
+            let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(store: store)))
+            window.title = "LookHere の設定"
+            window.styleMask = [.titled, .closable]
+            window.isReleasedWhenClosed = false
+            window.center()
+            return window
+        }()
+        settingsWindow = window
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    // 出している間は描く、閉じたら普段の操作に戻る
+    @objc func toggleToolbar() {
+        guard let toolbar, let canvas, let canvasView else { return }
+        if toolbar.isVisible {
+            toolbar.orderOut(nil)
+            canvas.orderOut(nil)
+            canvasView.clearAll() // 閉じたら描いたものは捨てる
+        } else if let screen = cursorScreen {
+            canvas.setFrame(screen.frame, display: true)
+            canvas.orderFrontRegardless()
+            canvas.makeKey()
+            canvas.makeFirstResponder(canvasView)
+            if toolbar.screen != screen { placeToolbar() }
+            toolbar.orderFrontRegardless()
+        }
+    }
+
+    private func setCursorHighlight(_ isOn: Bool) {
+        model.cursorHighlight = isOn
+        if isOn {
+            moveRing()
+            ring?.orderFrontRegardless()
+        } else {
+            ring?.orderOut(nil)
+        }
+    }
+
+    private func installHotKeyHandler() {
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+            // Carbon のイベントはメインスレッドで届く
+            MainActor.assumeIsolated {
+                (NSApp.delegate as? AppDelegate)?.toggleToolbar()
+            }
+            return noErr
+        }, 1, &spec, nil, nil)
+    }
+
+    // 読めない書き方や登録の失敗では、前のショートカットを残す
+    private func registerHotKey(_ text: String) {
+        guard let hotkey = parseHotkey(text) else {
+            NSLog("ショートカットを読めません: \(text)")
+            return
+        }
+        var newRef: EventHotKeyRef?
+        let id = EventHotKeyID(signature: OSType(0x4C4B_4852), id: 1) // 'LKHR'
+        let status = RegisterEventHotKey(hotkey.keyCode, hotkey.modifiers, id, GetApplicationEventTarget(), 0, &newRef)
+        guard status == noErr else {
+            NSLog("ショートカットを登録できませんでした: \(text) (\(status))")
+            return
+        }
+        // 新しいほうが取れてから古いほうを外す
+        if let hotKeyRef { UnregisterEventHotKey(hotKeyRef) }
+        hotKeyRef = newRef
+    }
+}
+
+let delegate = AppDelegate()
+NSApplication.shared.delegate = delegate
+NSApplication.shared.run()

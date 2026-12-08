@@ -1,0 +1,133 @@
+import AppKit
+import Carbon.HIToolbox
+import Testing
+@testable import LookHere
+
+// 設定ファイルは一時フォルダーに置き、終わったら消す。本物の ~/.config には触れない
+@MainActor
+private func withTemporaryStore(initial: String? = nil, _ body: (SettingsStore) async throws -> Void) async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: "lookhere-test-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let url = directory.appending(path: "config.json")
+    if let initial {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data(initial.utf8).write(to: url)
+    }
+    try await body(SettingsStore(url: url))
+}
+
+private func readConfig(_ url: URL) throws -> Config {
+    try JSONDecoder().decode(Config.self, from: Data(contentsOf: url))
+}
+
+@MainActor @Test func firstLaunchWritesDefaults() async throws {
+    try await withTemporaryStore { store in
+        try #expect(readConfig(store.url) == Config())
+    }
+}
+
+@MainActor @Test func changesMadeInTheAppAreWrittenToTheFile() async throws {
+    try await withTemporaryStore { store in
+        store.config.strokeWidth = 7
+        store.config.toolbarEdge = .top
+        try await Task.sleep(for: .milliseconds(800))
+        let saved = try readConfig(store.url)
+        #expect(saved.strokeWidth == 7)
+        #expect(saved.toolbarEdge == .top)
+    }
+}
+
+@MainActor @Test func editsToTheFileReachTheApp() async throws {
+    try await withTemporaryStore { store in
+        // 上書き
+        try Data(#"{"strokeWidth":9}"#.utf8).write(to: store.url)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(store.config.strokeWidth == 9)
+        // 置き換え（エディタや chezmoi の書き方）を続けて2回
+        try Data(#"{"strokeWidth":11}"#.utf8).write(to: store.url, options: .atomic)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(store.config.strokeWidth == 11)
+        try Data(#"{"strokeWidth":13}"#.utf8).write(to: store.url, options: .atomic)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(store.config.strokeWidth == 13)
+        // 手で書いた形は、中身が同じなら書き直さない
+        try await Task.sleep(for: .milliseconds(600))
+        try #expect(String(contentsOf: store.url, encoding: .utf8) == #"{"strokeWidth":13}"#)
+    }
+}
+
+@MainActor @Test func unreadableFileIsNeverOverwritten() async throws {
+    let broken = #"{"strokeWidth": "#
+    try await withTemporaryStore(initial: broken) { store in
+        #expect(store.fileError != nil)
+        #expect(store.config == Config())
+        store.config.strokeWidth = 7
+        try await Task.sleep(for: .milliseconds(800))
+        try #expect(String(contentsOf: store.url, encoding: .utf8) == broken)
+    }
+}
+
+@MainActor
+private func makeCanvas(store: SettingsStore, model: ToolbarModel, onClose: @escaping () -> Void = {}) -> (CanvasView, NSWindow) {
+    let view = CanvasView(store: store, model: model, onSettings: {}, onClose: onClose)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 200), styleMask: .borderless, backing: .buffered, defer: true)
+    window.contentView = view
+    return (view, window)
+}
+
+@MainActor
+private func render(_ view: NSView) throws -> NSBitmapImageRep {
+    let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+    view.cacheDisplay(in: view.bounds, to: bitmap)
+    return bitmap
+}
+
+private func mouse(_ type: NSEvent.EventType, x: CGFloat, y: CGFloat) throws -> NSEvent {
+    try #require(NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: y), modifierFlags: [], timestamp: 0,
+                                    windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+}
+
+private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -> NSEvent {
+    try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: 0,
+                                  context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: UInt16(keyCode)))
+}
+
+@MainActor @Test func draggingWithThePenLeavesInkInTheConfiguredColor() async throws {
+    try await withTemporaryStore(initial: ##"{"strokeColor":"#00FF00","strokeWidth":10}"##) { store in
+        let (view, window) = makeCanvas(store: store, model: ToolbarModel())
+        view.mouseDown(with: try mouse(.leftMouseDown, x: 20, y: 100))
+        view.mouseDragged(with: try mouse(.leftMouseDragged, x: 180, y: 100))
+        view.mouseUp(with: try mouse(.leftMouseUp, x: 180, y: 100))
+
+        let bitmap = try render(view)
+        let onLine = try #require(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2))
+        let offLine = try #require(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 8))
+        #expect(onLine.alphaComponent > 0.9)
+        // 画面の色空間に変換されるので、緑が勝っていることだけを見る
+        #expect(onLine.greenComponent > 0.9 && onLine.greenComponent > onLine.redComponent * 2)
+        #expect(offLine.alphaComponent < 0.05)
+
+        view.clearAll()
+        let cleared = try render(view)
+        try #expect(#require(cleared.colorAt(x: cleared.pixelsWide / 2, y: cleared.pixelsHigh / 2)).alphaComponent < 0.05)
+        _ = window
+    }
+}
+
+@MainActor @Test func singleKeysSwitchToolsAndEscapeCloses() async throws {
+    try await withTemporaryStore { store in
+        let model = ToolbarModel()
+        var closed = 0
+        let (view, window) = makeCanvas(store: store, model: model, onClose: { closed += 1 })
+        for tool in Tool.allCases {
+            view.keyDown(with: try key(tool.keyCode))
+            #expect(model.tool == tool)
+        }
+        view.keyDown(with: try key(kVK_ANSI_P))
+        view.keyDown(with: try key(kVK_ANSI_A, modifiers: .command)) // ⌘A では切り替えない
+        #expect(model.tool == .pen)
+        view.keyDown(with: try key(kVK_Escape))
+        #expect(closed == 1)
+        _ = window
+    }
+}

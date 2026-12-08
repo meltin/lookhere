@@ -1,0 +1,45 @@
+import AppKit
+import Carbon.HIToolbox
+import Testing
+@testable import LookHere
+
+@Test func missingKeysFallBackToDefaults() throws {
+    let config = try JSONDecoder().decode(Config.self, from: Data(#"{"toolbarEdge":"top","cursorHighlight":{"size":100}}"#.utf8))
+    #expect(config.toolbarEdge == .top)
+    #expect(config.cursorHighlight.size == 100)
+    #expect(config.cursorHighlight.enabled == Config().cursorHighlight.enabled)
+    #expect(config.strokeColor == Config().strokeColor)
+}
+
+@Test func configRoundTripsThroughJSON() throws {
+    var config = Config()
+    config.hotkey = "ctrl+shift+d"
+    config.strokeWidth = 9
+    #expect(try JSONDecoder().decode(Config.self, from: JSONEncoder().encode(config)) == config)
+}
+
+@Test func outOfRangeValuesAreClamped() {
+    var config = Config()
+    config.strokeWidth = 9999
+    config.cursorHighlight.size = -5
+    #expect(config.clampedStrokeWidth == 20)
+    #expect(config.clampedRingSize == 32)
+}
+
+@Test func hexColorsRoundTripAndRejectGarbage() {
+    #expect(NSColor(hex: "#FF3B30")?.hex == "#FF3B30")
+    #expect(NSColor(hex: "00ff00")?.hex == "#00FF00")
+    #expect(NSColor(hex: "red") == nil)
+    #expect(NSColor(hex: "#12345") == nil)
+}
+
+@Test func hotkeyParsing() {
+    let optionTab = parseHotkey("option+tab")
+    #expect(optionTab?.keyCode == UInt32(kVK_Tab))
+    #expect(optionTab?.modifiers == UInt32(optionKey))
+    #expect(parseHotkey("Ctrl + Shift + D")?.modifiers == UInt32(controlKey | shiftKey))
+    #expect(parseHotkey("tab") == nil) // 修飾キーなしは受け付けない
+    #expect(parseHotkey("hyper+tab") == nil)
+    #expect(parseHotkey("option+") == nil)
+    #expect(parseHotkey("") == nil)
+}
