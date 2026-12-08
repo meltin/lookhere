@@ -103,7 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    /// ボタンの説明を、ツールバーの内側の隣に出す。nil で消す。乗せてから少し待って出す
+    /// ボタンの説明を、ボタンの内側の隣に出す。nil で消す。乗せてから少し待って出す
     private func showToolTip(_ text: String?) {
         toolTipTask?.cancel()
         guard let text, let toolbar else {
@@ -138,7 +138,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             label.sizeToFit()
             label.setFrameOrigin(NSPoint(x: 8, y: 5))
             let size = NSSize(width: label.frame.width + 16, height: label.frame.height + 10)
-            let (area, mouse, gap) = (toolbarArea(of: toolbar), NSEvent.mouseLocation, CGFloat(6))
+            // ボタンのすぐ隣に出す。帯が出ていれば、その上に重ねる
+            let (area, mouse, gap) = (toolbarArea(of: toolbar, includesOptions: false), NSEvent.mouseLocation, CGFloat(6))
             let origin = switch store.config.toolbarEdge {
             case .right: NSPoint(x: area.minX - size.width - gap, y: mouse.y - size.height / 2)
             case .left: NSPoint(x: area.maxX + gap, y: mouse.y - size.height / 2)
@@ -151,9 +152,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     /// ツールバーが実際に占めている場所。色と太さの帯が隠れている間は、帯の分を除く（そこには描ける）
-    private func toolbarArea(of toolbar: NSWindow) -> NSRect {
+    private func toolbarArea(of toolbar: NSWindow, includesOptions: Bool = true) -> NSRect {
         let whole = toolbar.frame.insetBy(dx: ToolbarView.shadowInset, dy: ToolbarView.shadowInset)
-        let hidden = model.showsOptions ? 0 : ToolbarView.optionsThickness
+        let hidden = model.showsOptions && includesOptions ? 0 : ToolbarView.optionsThickness
         return switch store.config.toolbarEdge {
         case .right: whole.divided(atDistance: hidden, from: .minXEdge).remainder
         case .left: whole.divided(atDistance: hidden, from: .maxXEdge).remainder
