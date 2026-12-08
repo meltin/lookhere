@@ -74,7 +74,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         case .select:
             if let grab { return grab.resize.map { resizeCursor(corner: $0.corner, anchor: $0.anchor) } ?? .closedHand }
             if let index = selected, strokes.indices.contains(index), let box = handleBox(of: strokes[index]),
-               let corner = corners(of: box).first(where: { hypot($0.x - point.x, $0.y - point.y) <= 8 }) {
+               let corner = corners(of: box).first(where: { hypot($0.x - point.x, $0.y - point.y) <= 10 }) {
                 return resizeCursor(corner: corner, anchor: CGPoint(x: box.minX + box.maxX - corner.x, y: box.minY + box.maxY - corner.y))
             }
             return strokes.contains { hit($0, at: point) } ? .openHand : .arrow
@@ -190,7 +190,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         if model.tool == .select {
             // 選んでいるものの四隅のつまみを掴んだら、大きさを変える
             if let index = selected, strokes.indices.contains(index), let box = handleBox(of: strokes[index]),
-               let corner = corners(of: box).first(where: { hypot($0.x - point.x, $0.y - point.y) <= 8 }) {
+               let corner = corners(of: box).first(where: { hypot($0.x - point.x, $0.y - point.y) <= 10 }) {
                 let anchor = CGPoint(x: box.minX + box.maxX - corner.x, y: box.minY + box.maxY - corner.y)
                 grab = (point: point, before: strokes, resize: (anchor: anchor, corner: corner))
                 return
@@ -488,20 +488,20 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             let box = handleBox(of: strokes[index])
             // つまみのないもの（点 1 つだけの線）は、少し外側を囲む
             let outline = NSBezierPath(rect: box ?? frame(of: strokes[index]).insetBy(dx: -4, dy: -4))
-            outline.lineWidth = 2.5
+            outline.lineWidth = 3.5
             Self.accent.setStroke()
             outline.stroke()
             // 大きさを変えるつまみ。白い丸に、枠と同じ色の縁
             let shadow = NSShadow()
             (shadow.shadowColor, shadow.shadowBlurRadius, shadow.shadowOffset) = (NSColor.black.withAlphaComponent(0.3), 2, NSSize(width: 0, height: -0.5))
             (box.map(corners(of:)) ?? []).forEach { corner in
-                let knob = NSBezierPath(ovalIn: NSRect(x: corner.x - 5.5, y: corner.y - 5.5, width: 11, height: 11))
+                let knob = NSBezierPath(ovalIn: NSRect(x: corner.x - 7, y: corner.y - 7, width: 14, height: 14))
                 NSGraphicsContext.saveGraphicsState()
                 shadow.set()
                 NSColor.white.setFill()
                 knob.fill()
                 NSGraphicsContext.restoreGraphicsState()
-                knob.lineWidth = 2.5
+                knob.lineWidth = 3
                 knob.stroke()
             }
         }
@@ -509,7 +509,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         let editing = current.flatMap { $0.tool == .mosaic ? rect(of: $0) : nil } ?? textField.map { $0.frame.insetBy(dx: -6, dy: -6).offsetBy(dx: 0, dy: -2) }
         if let editing {
             let outline = NSBezierPath(roundedRect: editing, xRadius: Self.cornerRadius, yRadius: Self.cornerRadius)
-            outline.lineWidth = 2
+            outline.lineWidth = 3.5
             Self.accent.setStroke()
             outline.stroke()
         }
