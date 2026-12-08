@@ -39,3 +39,5 @@
 
 - マウスの全体監視（`NSEvent.addGlobalMonitorForEvents`）と全体ショートカット（Carbon の `RegisterEventHotKey`）は、権限の許可なしで動く
 - `.canJoinAllSpaces` と `.fullScreenAuxiliary` で、フルスクリーンのアプリの上にも出る
+- アクセシビリティの許可は署名の条件にひも付く。自己署名の証明書で署名すれば、ビルドし直しても残る。ad-hoc 署名だとビルドごとに外れる
+- 許可の登録は、許可を求める前でも初回の起動で作られ、そのときの署名で固定される。署名を変えたら `tccutil reset Accessibility io.github.meltin.lookhere` で消してから許可し直す
