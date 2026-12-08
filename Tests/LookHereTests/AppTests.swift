@@ -120,6 +120,9 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
         let (view, window) = makeCanvas(store: store, model: model)
         model.pick(.arrow)
         #expect(model.tool == .arrow && model.showsOptions)
+        model.select(.select) // 選択ツールでは、何かを選ぶまで帯を出さない
+        #expect(!model.optionsVisible)
+        model.select(.arrow)
         model.pick(.arrow) // 選択中のツールをもう一度押すと隠れる
         #expect(!model.showsOptions)
         view.keyDown(with: try key(kVK_ANSI_H))

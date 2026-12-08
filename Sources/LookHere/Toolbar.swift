@@ -92,6 +92,10 @@ final class ToolbarModel {
     var showsOptions = false
     /// 帯に、ツールの代わりにカーソル強調の色と形を出しているか
     var showsHighlightOptions = false
+    /// 帯が実際に見えているか。選択ツールでは、何かを選んでいる間だけ出す（選んだものに合う中身になる）
+    var optionsVisible: Bool {
+        tool == .select && !showsHighlightOptions ? selectedKind != nil : showsOptions
+    }
     // 矢印の三角を付ける端
     var arrowStartHead = false
     var arrowEndHead = true
@@ -253,8 +257,8 @@ struct ToolbarView: View {
         }
         .padding(6)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .opacity(model.showsOptions ? 1 : 0)
-        .allowsHitTesting(model.showsOptions)
+        .opacity(model.optionsVisible ? 1 : 0)
+        .allowsHitTesting(model.optionsVisible)
     }
 
     private var bar: some View {

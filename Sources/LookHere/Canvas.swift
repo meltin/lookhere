@@ -33,7 +33,9 @@ final class CanvasView: NSView, NSTextFieldDelegate {
 
     // 線はこの子ビューに描く。ぼかしの面をその下に挟むため
     private let ink = InkView()
-    private var blurs: [NSVisualEffectView] = []
+    /// 描画面の下にある画面を、全体ぼかした画像。ぼかしの四角は、これを切り抜いて描く（AppDelegate が撮って渡す）
+    var backdrop: CGImage? { didSet { ink.needsDisplay = true } }
+    var hasMosaic: Bool { strokes.contains { $0.tool == .mosaic } }
     private var textField: NSTextField?
 
     init(store: SettingsStore, model: ToolbarModel, onSettings: @escaping () -> Void, onClose: @escaping () -> Void,
@@ -61,21 +63,6 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     // MARK: 一覧の更新
 
     private func redraw() {
-        // ぼかしの面を、ぼかしの四角の数と場所に合わせる
-        let rects = (strokes + (current.map { [$0] } ?? [])).filter { $0.tool == .mosaic }.compactMap(rect(of:))
-        blurs.dropFirst(rects.count).forEach { $0.removeFromSuperview() }
-        blurs = zip(rects, blurs.map(Optional.some) + Array(repeating: nil, count: rects.count)).map { rect, existing in
-            let view = existing ?? {
-                let view = NSVisualEffectView()
-                view.material = .fullScreenUI
-                view.blendingMode = .behindWindow
-                view.state = .active
-                addSubview(view, positioned: .below, relativeTo: ink)
-                return view
-            }()
-            view.frame = rect
-            return view
-        }
         ink.needsDisplay = true
         // ツールバーのボタンの見た目に使う。同じ値は書かない（書くたびにツールバーが描き直される）
         let kind = selected.flatMap { strokes.indices.contains($0) ? strokes[$0].tool : nil }
@@ -495,8 +482,21 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             NSColor.white.setStroke()
             outline.stroke()
             return
-        case .spotlight, .mosaic, .select:
-            return // スポットライトは drawInk の先頭で、ぼかしは専用の面で済ませている
+        case .mosaic:
+            guard let rect = rect(of: stroke), let context = NSGraphicsContext.current?.cgContext else { return }
+            context.saveGState()
+            context.clip(to: rect)
+            if let backdrop {
+                context.draw(backdrop, in: bounds)
+            } else {
+                // 画面をまだ撮れていない間と、画面収録の許可がないときは、灰色で隠す
+                context.setFillColor(NSColor.gray.cgColor)
+                context.fill(rect)
+            }
+            context.restoreGState()
+            return
+        case .spotlight, .select:
+            return // スポットライトは drawInk の先頭で済ませている
         }
         path.stroke()
     }

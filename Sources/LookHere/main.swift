@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import Combine
+import CoreImage
 import ScreenCaptureKit
 import SwiftUI
 
@@ -35,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var escapeMonitor: Any?
     private var toolTip: NSPanel?
     private var toolTipTask: Task<Void, Never>?
+    private var backdropTask: Task<Void, Never>?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMainMenu()
@@ -56,6 +58,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 let isClick = event.type == .leftMouseDown
                 MainActor.assumeIsolated { self?.mouseMoved(isClick: isClick) }
                 return event
+            },
+            // 下のアプリがスクロールしたら、ぼかしの中身を撮り直す
+            NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel) { [weak self] _ in
+                MainActor.assumeIsolated { if self?.canvasView?.hasMosaic == true { self?.refreshBackdrop(after: .milliseconds(150)) } }
             },
         ]
 
@@ -163,7 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// ツールバーが実際に占めている場所。色と太さの帯が隠れている間は、帯の分を除く（そこには描ける）
     private func toolbarArea(of toolbar: NSWindow, includesOptions: Bool = true) -> NSRect {
         let whole = toolbar.frame.insetBy(dx: ToolbarView.shadowInset, dy: ToolbarView.shadowInset)
-        let hidden = model.showsOptions && includesOptions ? 0 : ToolbarView.optionsThickness
+        let hidden = model.optionsVisible && includesOptions ? 0 : ToolbarView.optionsThickness
         return switch store.config.toolbarEdge {
         case .right: whole.divided(atDistance: hidden, from: .minXEdge).remainder
         case .left: whole.divided(atDistance: hidden, from: .maxXEdge).remainder
@@ -477,6 +483,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             isTapDrawing = canvas.frame.contains(point) && !toolbarArea.contains(point) && !isOnOtherWindow && !isUnderAnotherApp
             guard isTapDrawing else { return false }
             canvas.makeKey() // 別の画面をクリックしたあとでも、1文字キーが届くように戻す
+            if model.tool == .mosaic { refreshBackdrop() }
             canvasView.begin(at: inCanvas)
             showRipple(at: point)
         case .leftMouseDragged:
@@ -519,6 +526,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// 描いた線ごと画面を撮って、クリップボードとデスクトップに保存する。`request` が nil なら画面全体。
     /// ツールバーは写さない。初回は macOS が「画面収録」の許可を求める
+    /// ぼかしに使う画像を撮り直す。LookHere の窓を除いた画面を撮り、全体をぼかして描画面に渡す。
+    /// 続けて呼ばれたら、最後の 1 回だけ撮る
+    private func refreshBackdrop(after delay: Duration = .zero) {
+        guard let screen = canvas?.screen,
+              let displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { return }
+        let (size, scale) = (screen.frame.size, screen.backingScaleFactor)
+        backdropTask?.cancel()
+        backdropTask = Task {
+            do {
+                try await Task.sleep(for: delay)
+                let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+                guard let display = content.displays.first(where: { $0.displayID == displayID }) else { return }
+                let configuration = SCStreamConfiguration()
+                configuration.width = Int(size.width * scale)
+                configuration.height = Int(size.height * scale)
+                configuration.showsCursor = false
+                let own = content.applications.filter { $0.processID == getpid() }
+                let filter = SCContentFilter(display: display, excludingApplications: own, exceptingWindows: [])
+                let image = CIImage(cgImage: try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration))
+                let blurred = image.clampedToExtent().applyingGaussianBlur(sigma: 8 * scale).cropped(to: image.extent)
+                guard !Task.isCancelled else { return }
+                canvasView?.backdrop = CIContext().createCGImage(blurred, from: image.extent)
+            } catch is CancellationError {
+            } catch {
+                fputs("backdrop: \(error)\n", stderr)
+                CGRequestScreenCaptureAccess()
+            }
+        }
+    }
+
     private func capture(_ request: CaptureRequest?) {
         guard let canvas, let toolbar, let screen = canvas.screen, let primary = NSScreen.screens.first,
               let displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { return }
