@@ -138,8 +138,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             label.sizeToFit()
             label.setFrameOrigin(NSPoint(x: 8, y: 5))
             let size = NSSize(width: label.frame.width + 16, height: label.frame.height + 10)
-            // ボタンのすぐ隣に出す。帯が出ていれば、その上に重ねる
-            let (area, mouse, gap) = (toolbarArea(of: toolbar, includesOptions: false), NSEvent.mouseLocation, CGFloat(6))
+            // ボタンのすぐ隣に出す。ツールバーのボタンなら帯の上に重ね、帯のボタンなら帯の外に出す
+            let (mouse, gap, bar) = (NSEvent.mouseLocation, CGFloat(6), toolbarArea(of: toolbar, includesOptions: false))
+            let area = bar.contains(mouse) ? bar : toolbarArea(of: toolbar)
             let origin = switch store.config.toolbarEdge {
             case .right: NSPoint(x: area.minX - size.width - gap, y: mouse.y - size.height / 2)
             case .left: NSPoint(x: area.maxX + gap, y: mouse.y - size.height / 2)
