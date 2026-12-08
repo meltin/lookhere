@@ -38,6 +38,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var hotKeyRef: EventHotKeyRef?
     private var tap: CFMachPort?
     private var isTapDrawing = false
+    private var isCapturing = false
+    private var ownsCursor = false
     private var didPromptAccessibility = false
     private var activationRequest = 0
     private var escapeMonitor: Any?
@@ -194,7 +196,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func updateCursor(at location: NSPoint? = nil) {
         guard let canvas, let canvasView, let toolbar, canvas.isVisible else { return }
         let p = location ?? NSEvent.mouseLocation
-        guard canvas.frame.contains(p) else { return }
+        guard canvas.frame.contains(p) else {
+            // 別の画面へ出たら、1 度だけ矢印に戻す（そのままだと、十字のまま残る）
+            if ownsCursor { NSCursor.arrow.set() }
+            ownsCursor = false
+            return
+        }
+        ownsCursor = true
         let inCanvas = CGPoint(x: p.x - canvas.frame.minX, y: p.y - canvas.frame.minY)
         (toolbarArea(of: toolbar).contains(p) ? NSCursor.arrow : canvasView.cursor(at: inCanvas)).set()
     }
@@ -531,7 +539,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // ウィンドウを撮るツールの間、マウスの下の窓に枠を出す
     private func updateCaptureHover() {
-        guard let canvas, let canvasView, canvas.isVisible, model.tool == .capture, model.capturesWindow,
+        // 撮っている最中は出さない（マウスが動くと枠が出直して、画像に写ってしまう）
+        guard let canvas, let canvasView, canvas.isVisible, model.tool == .capture, model.capturesWindow, !isCapturing,
               let primary = NSScreen.screens.first else {
             canvasView?.hoverRect = nil
             return
@@ -614,9 +623,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 .intersection(CGRect(origin: .zero, size: screen.frame.size))
         }
         canvasView?.hoverRect = nil
+        isCapturing = true
         let toolbarID = CGWindowID(toolbar.windowNumber)
         let scale = screen.backingScaleFactor
         Task {
+            defer { isCapturing = false }
             do {
                 try? await Task.sleep(for: .milliseconds(60)) // 範囲の枠が画面から消えるのを待つ
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
