@@ -134,7 +134,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 return panel
             }()
             guard let label = panel.contentView?.subviews.first as? NSTextField else { return }
-            label.stringValue = text
+            // 「ペン (P)」を、名前と、薄い色のショートカットに分けて見せる
+            let parts = text.split(separator: " (")
+            let shown = NSMutableAttributedString(string: String(parts[0]))
+            if parts.count == 2 {
+                shown.append(NSAttributedString(string: "   " + parts[1].dropLast(),
+                                                attributes: [.foregroundColor: NSColor(white: 1, alpha: 0.55)]))
+            }
+            label.attributedStringValue = shown
             label.sizeToFit()
             label.setFrameOrigin(NSPoint(x: 8, y: 5))
             let size = NSSize(width: label.frame.width + 16, height: label.frame.height + 10)
