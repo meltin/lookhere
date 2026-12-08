@@ -393,9 +393,9 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         guard let field = textField, let font = field.font else { return }
         let lines = (field.currentEditor()?.string ?? field.stringValue).components(separatedBy: "\n")
         let widest = lines.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
-        // 次の 1 文字と変換中の文字が折り返さないよう、幅に余裕を持たせる
-        let width = min(widest + font.pointSize * 2, max(bounds.maxX - field.frame.minX - 8, 80))
-        let height = NSLayoutManager().defaultLineHeight(for: font) * CGFloat(lines.count) + 4
+        // 入力位置の線が収まる分だけ、幅に余裕を持たせる
+        let width = min(widest + font.pointSize * 0.3 + 6, max(bounds.maxX - field.frame.minX - 8, 80))
+        let height = NSLayoutManager().defaultLineHeight(for: font) * CGFloat(lines.count)
         field.frame = NSRect(x: field.frame.minX, y: field.frame.maxY - height, width: width, height: height)
         ink.needsDisplay = true
     }
@@ -441,6 +441,8 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     private func drawInk() {
         let now = Date()
         let all = strokes + (current.map { [$0] } ?? [])
+        // ぼかしは画面の中身の代わりなので、いちばん下に描く。スポットライトの外にあれば、ほかの場所と同じように暗くなる
+        all.filter { $0.tool == .mosaic }.forEach { draw($0, now: now) }
         // スポットライトがあれば、その四角の外を暗くする。ほかの線はその上に描く
         let spots = all.filter { $0.tool == .spotlight }.compactMap(rect(of:))
         if !spots.isEmpty {
@@ -450,7 +452,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             NSColor(white: 0, alpha: 0.55).setFill()
             dim.fill()
         }
-        all.forEach { draw($0, now: now) }
+        all.filter { $0.tool != .mosaic }.forEach { draw($0, now: now) }
         if let index = selected, strokes.indices.contains(index) {
             // 枠は、つまみのある四隅を通る実線。つまみのないもの（テキスト・番号）は、少し外側を囲む
             let box = handleBox(of: strokes[index])
@@ -473,7 +475,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             }
         }
         // 引いている途中のぼかしと、打っている途中の文字は、枠で場所を見せる（描き終えたら消えるので、撮影や共有には残らない）
-        let editing = current.flatMap { $0.tool == .mosaic ? rect(of: $0) : nil } ?? textField?.frame.insetBy(dx: -5, dy: -3)
+        let editing = current.flatMap { $0.tool == .mosaic ? rect(of: $0) : nil } ?? textField.map { $0.frame.insetBy(dx: -6, dy: -6).offsetBy(dx: 0, dy: -2) }
         if let editing {
             let outline = NSBezierPath(roundedRect: editing, xRadius: Self.cornerRadius, yRadius: Self.cornerRadius)
             outline.lineWidth = 2
