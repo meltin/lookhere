@@ -80,9 +80,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func moveRing() {
+    // 描いている間は、タップが受け取った位置をそのまま渡す。
+    // 横取りしたイベントは NSEvent.mouseLocation に反映されず、輪が置き去りになるため
+    private func moveRing(to location: NSPoint? = nil) {
         guard let ring else { return }
-        let p = NSEvent.mouseLocation
+        let p = location ?? NSEvent.mouseLocation
         ring.setFrameOrigin(NSPoint(x: p.x - ring.frame.width / 2, y: p.y - ring.frame.height / 2))
     }
 
@@ -280,7 +282,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .leftMouseDragged:
             guard isTapDrawing else { return false }
             canvasView.drag(to: inCanvas)
-            moveRing()
+            moveRing(to: point)
         case .leftMouseUp:
             guard isTapDrawing else { return false }
             isTapDrawing = false
