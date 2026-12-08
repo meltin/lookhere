@@ -54,7 +54,13 @@ final class CanvasView: NSView {
         }
     }
 
-    override func mouseDown(with event: NSEvent) {
+    // アクセシビリティの許可がないときだけ、窓が直接マウスを受けてここを通る。
+    // 許可があるときは窓を素通しにし、AppDelegate のイベントタップが begin / drag / end を呼ぶ
+    override func mouseDown(with event: NSEvent) { begin(at: convert(event.locationInWindow, from: nil)) }
+    override func mouseDragged(with event: NSEvent) { drag(to: convert(event.locationInWindow, from: nil)) }
+    override func mouseUp(with event: NSEvent) { end() }
+
+    func begin(at point: CGPoint) {
         let config = store.config
         let isHighlighter = model.tool == .highlighter
         let color = isHighlighter
@@ -62,13 +68,12 @@ final class CanvasView: NSView {
             : NSColor(hex: config.strokeColor) ?? .systemRed
         // 蛍光ペンは文字の高さを覆えるよう、線の 4.5 倍の太さにする
         let width = config.clampedStrokeWidth * (isHighlighter ? 4.5 : 1)
-        current = Stroke(tool: model.tool, points: [convert(event.locationInWindow, from: nil)], color: color, width: width)
+        current = Stroke(tool: model.tool, points: [point], color: color, width: width)
         needsDisplay = true
     }
 
-    override func mouseDragged(with event: NSEvent) {
+    func drag(to point: CGPoint) {
         guard let stroke = current, let start = stroke.points.first else { return }
-        let point = convert(event.locationInWindow, from: nil)
         // 図形は始点と終点だけ、線は通った点をすべて持つ
         let isShape = [.arrow, .rectangle, .ellipse].contains(stroke.tool)
         current = Stroke(tool: stroke.tool, points: isShape ? [start, point] : stroke.points + [point],
@@ -76,7 +81,7 @@ final class CanvasView: NSView {
         needsDisplay = true
     }
 
-    override func mouseUp(with event: NSEvent) {
+    func end() {
         guard let stroke = current else { return }
         strokes = strokes + [Stroke(tool: stroke.tool, points: stroke.points, color: stroke.color, width: stroke.width, finishedAt: Date())]
         current = nil

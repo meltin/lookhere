@@ -10,6 +10,11 @@ struct Stroke {
     var finishedAt: Date?
 }
 
+/// イベントタップの座標（主画面の左上が原点、下向き）を AppKit の画面座標（主画面の左下が原点、上向き）にする
+func cocoaPoint(fromTap point: CGPoint, primaryHeight: CGFloat) -> CGPoint {
+    CGPoint(x: point.x, y: primaryHeight - point.y)
+}
+
 /// 矢じりの左右の羽の先。矢の先端 `to` と合わせて三角形になる
 func arrowHead(from: CGPoint, to: CGPoint, length: CGFloat) -> [CGPoint] {
     let angle = atan2(to.y - from.y, to.x - from.x)

@@ -24,6 +24,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var edgeMenu: NSMenu?
     private var mouseMonitors: [Any?] = []
     private var hotKeyRef: EventHotKeyRef?
+    private var tap: CFMachPort?
+    private var isTapDrawing = false
+    private var didPromptAccessibility = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         ring = makeRing()
@@ -45,6 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ]
 
         // 起動時に1回、そのあとは設定が変わるたびに反映する（画面からでもファイルからでも同じ道を通る）
+        fputs("launch: AXIsProcessTrusted=\(AXIsProcessTrusted())\n", stderr)
         applying = store.$config.removeDuplicates().sink { [weak self] config in self?.apply(config) }
     }
 
@@ -127,8 +131,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.hasShadow = false
         panel.hidesOnDeactivate = false
         panel.acceptsMouseMovedEvents = true
-        // 透明な窓はクリックが下へ抜けることがある。明示して受け取る（CanvasView の薄い塗りも同じ目的）
-        panel.ignoresMouseEvents = false
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue - 1)
         panel.collectionBehavior = overlayBehavior
         let view = CanvasView(store: store, model: model, onSettings: { [weak self] in self?.openSettings() }, onClose: { [weak self] in self?.toggleToolbar() })
@@ -206,7 +208,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             toolbar.orderOut(nil)
             canvas.orderOut(nil)
             canvasView.clearAll() // 閉じたら描いたものは捨てる
+            if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
+            isTapDrawing = false
         } else if let screen = cursorScreen {
+            // タップが使えれば窓はマウス素通しにして、スクロールを下のアプリへ通す。
+            // 使えなければ窓が直接マウスを受ける（描けるが、スクロールは通らない）
+            let isTapping = startTap()
+            canvas.ignoresMouseEvents = isTapping
+            fputs("show: AXIsProcessTrusted=\(AXIsProcessTrusted()) tap=\(isTapping)\n", stderr)
+            if !isTapping, !didPromptAccessibility {
+                didPromptAccessibility = true
+                _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+            }
             canvas.setFrame(screen.frame, display: true)
             canvas.orderFrontRegardless()
             canvas.makeKey()
@@ -214,6 +227,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if toolbar.screen != screen { placeToolbar() }
             toolbar.orderFrontRegardless()
         }
+    }
+
+    // クリックとドラッグだけを OS の入口で横取りする。アクセシビリティの許可がなければ作れず false を返す
+    private func startTap() -> Bool {
+        if tap == nil {
+            let types: [CGEventType] = [.leftMouseDown, .leftMouseDragged, .leftMouseUp]
+            let mask = types.reduce(CGEventMask(0)) { $0 | (1 << CGEventMask($1.rawValue)) }
+            tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
+                                    eventsOfInterest: mask, callback: { _, type, event, _ in
+                let location = event.location
+                // タップの source はメインの run loop に載せるので、ここはメインスレッド
+                let isSwallowed = MainActor.assumeIsolated {
+                    (NSApp.delegate as? AppDelegate)?.handleTap(type, at: location) ?? false
+                }
+                return isSwallowed ? nil : Unmanaged.passUnretained(event)
+            }, userInfo: nil)
+            if let tap {
+                CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
+            }
+        }
+        guard let tap else { return false }
+        CGEvent.tapEnable(tap: tap, enable: true)
+        return true
+    }
+
+    /// 描画に使ったら true（下のアプリには渡さない）。迷ったら false で素通しにする
+    private func handleTap(_ type: CGEventType, at location: CGPoint) -> Bool {
+        guard let tap, let canvas, let canvasView, let toolbar, canvas.isVisible,
+              let primary = NSScreen.screens.first else { return false }
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            CGEvent.tapEnable(tap: tap, enable: true)
+            return false
+        }
+        let point = cocoaPoint(fromTap: location, primaryHeight: primary.frame.height)
+        let inCanvas = CGPoint(x: point.x - canvas.frame.minX, y: point.y - canvas.frame.minY)
+        switch type {
+        case .leftMouseDown:
+            // 押した時点の判定を、離すまで保つ。ツールバーの上と別の画面は素通し
+            let toolbarArea = toolbar.frame.insetBy(dx: ToolbarView.shadowInset, dy: ToolbarView.shadowInset)
+            isTapDrawing = canvas.frame.contains(point) && !toolbarArea.contains(point)
+            guard isTapDrawing else { return false }
+            canvas.makeKey() // 別の画面をクリックしたあとでも、1文字キーが届くように戻す
+            canvasView.begin(at: inCanvas)
+        case .leftMouseDragged:
+            guard isTapDrawing else { return false }
+            canvasView.drag(to: inCanvas)
+            moveRing()
+        case .leftMouseUp:
+            guard isTapDrawing else { return false }
+            isTapDrawing = false
+            canvasView.end()
+        default:
+            return false
+        }
+        return true
     }
 
     private func setCursorHighlight(_ isOn: Bool) {

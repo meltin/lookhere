@@ -11,6 +11,19 @@ import Testing
     #expect(abs(abs(wings[0].y) - 1) < 1e-9)
 }
 
+// 内蔵 1512×982 の上に、外付け 2048×1152 が (-211, 982) にある配置
+@Test func tapPointsMapOntoBothScreens() {
+    let builtIn = CGRect(x: 0, y: 0, width: 1512, height: 982)
+    let external = CGRect(x: -211, y: 982, width: 2048, height: 1152)
+    // 内蔵の左上の角は、タップでは (0, 0)
+    #expect(cocoaPoint(fromTap: .zero, primaryHeight: 982) == CGPoint(x: 0, y: 982))
+    #expect(builtIn.contains(cocoaPoint(fromTap: CGPoint(x: 700, y: 400), primaryHeight: 982)))
+    // 外付けは内蔵の上にあるので、タップでは y が負になる
+    let onExternal = cocoaPoint(fromTap: CGPoint(x: -100, y: -500), primaryHeight: 982)
+    #expect(onExternal == CGPoint(x: -100, y: 1482))
+    #expect(external.contains(onExternal) && !builtIn.contains(onExternal))
+}
+
 @Test func fadeOpacityHoldsThenFadesToZero() {
     #expect(fadeOpacity(age: 0) == 1)
     #expect(fadeOpacity(age: 1.5) == 1)
