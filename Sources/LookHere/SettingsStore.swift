@@ -54,7 +54,14 @@ final class SettingsStore: ObservableObject {
             // 遅れて走る保存が、その間に手で書き換えられた新しい内容を古い内容で潰すこともない
             if config == onDisk { return }
             // 読めないファイルは上書きしない（read が throw する）。手で書いた内容を消さないため
-            _ = try read()
+            let current = try read()
+            // 監視が変更を取りこぼしていて、知らないうちにファイルが変わっていたら、ファイルを優先する。
+            // 古い内容のまま全体を書くと、手で直した項目を元に戻してしまう
+            if let current, current != onDisk {
+                onDisk = current
+                self.config = current
+                return
+            }
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
