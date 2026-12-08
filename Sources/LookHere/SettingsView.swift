@@ -21,6 +21,13 @@ struct SettingsView: View {
                 }
                 ColorPicker("蛍光ペンの色", selection: color(\.highlighterColor), supportsOpacity: false)
             }
+            Section("ツール") {
+                Picker("最初に選ぶツール", selection: $store.config.defaultTool) {
+                    ForEach(Tool.allCases.filter { $0 != .capture }) { tool in
+                        Text(tool.label.components(separatedBy: " (")[0]).tag(tool.rawValue)
+                    }
+                }
+            }
             Section("カーソル強調") {
                 Toggle("起動時に表示する", isOn: $store.config.cursorHighlight.enabled)
                 Picker("形", selection: $store.config.cursorHighlight.style) {

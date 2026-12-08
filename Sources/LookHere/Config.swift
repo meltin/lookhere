@@ -9,6 +9,8 @@ struct Config: Codable, Equatable {
     var highlighterColor = "#FFCC00"
     var cursorHighlight = CursorHighlight()
     var hotkey = "option+tab"
+    /// ツールバーを出したときに選ぶツール（Tool の名前。知らない名前ならペン）
+    var defaultTool = "pen"
 
     struct CursorHighlight: Codable, Equatable {
         var enabled = false
@@ -47,6 +49,7 @@ struct Config: Codable, Equatable {
         highlighterColor = try values.decodeIfPresent(String.self, forKey: .highlighterColor) ?? defaults.highlighterColor
         cursorHighlight = try values.decodeIfPresent(CursorHighlight.self, forKey: .cursorHighlight) ?? defaults.cursorHighlight
         hotkey = try values.decodeIfPresent(String.self, forKey: .hotkey) ?? defaults.hotkey
+        defaultTool = try values.decodeIfPresent(String.self, forKey: .defaultTool) ?? defaults.defaultTool
     }
 
     // 手で書かれた値をそのまま信用しない。使う直前に範囲へ収める

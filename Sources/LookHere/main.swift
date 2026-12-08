@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var applying: AnyCancellable?
     private var ring: NSWindow?
     private var ripple: NSWindow?
+    private let wave = CALayer()
     private var toolbar: NSPanel?
     private var canvas: CanvasPanel?
     private var canvasView: CanvasView?
@@ -93,8 +94,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             layer.backgroundColor = color.withAlphaComponent(fill).cgColor
             moveRing()
             // 波紋は輪より一回り大きい、縁だけの円
-            if let ripple, let wave = ripple.contentView?.layer {
+            if let ripple, let host = ripple.contentView?.layer {
+                // 窓の下地の layer は AppKit が書き換えるので、動かすのは自前の layer にする
+                host.borderWidth = 0
+                if wave.superlayer == nil { host.addSublayer(wave) }
                 ripple.setContentSize(NSSize(width: size * 1.4, height: size * 1.4))
+                wave.frame = CGRect(x: 0, y: 0, width: size * 1.4, height: size * 1.4)
                 wave.cornerRadius = size * 0.7
                 wave.borderWidth = 3
                 wave.borderColor = color.cgColor
@@ -173,12 +178,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if isClick { showRipple() }
     }
 
-    /// クリックした場所から広がって消える波紋。線を描くクリックはタップが横取りするので、ここには来ない
-    private func showRipple() {
-        let p = NSEvent.mouseLocation
+    /// クリックした場所から広がって消える波紋。線を描くクリックはタップが横取りするので、タップからも呼ぶ
+    private func showRipple(at location: NSPoint? = nil) {
+        let p = location ?? NSEvent.mouseLocation
         let isOverToolbar = toolbar.map { $0.isVisible && toolbarArea(of: $0).contains(p) } ?? false
         guard model.cursorHighlight, store.config.cursorHighlight.clickRipple, !isOverToolbar,
-              let ripple, let wave = ripple.contentView?.layer else { return }
+              let ripple else { return }
         ripple.setFrameOrigin(NSPoint(x: p.x - ripple.frame.width / 2, y: p.y - ripple.frame.height / 2))
         ripple.orderFrontRegardless()
         let grow = CABasicAnimation(keyPath: "transform.scale")
@@ -412,7 +417,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             canvas.makeFirstResponder(canvasView)
             if toolbar.screen != screen { placeToolbar() }
             toolbar.orderFrontRegardless()
-            model.showsOptions = true // 出した直後は、色と太さの帯も見せる
+            // 出した直後は、設定で決めたツールを選び、色と太さの帯も見せる
+            model.select(Tool(rawValue: store.config.defaultTool) ?? .pen)
         }
     }
 
@@ -472,6 +478,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard isTapDrawing else { return false }
             canvas.makeKey() // 別の画面をクリックしたあとでも、1文字キーが届くように戻す
             canvasView.begin(at: inCanvas)
+            showRipple(at: point)
         case .leftMouseDragged:
             guard isTapDrawing else { return false }
             canvasView.drag(to: inCanvas, constrained: isShift)

@@ -15,7 +15,7 @@ enum Tool: String, CaseIterable, Identifiable {
         switch self {
         case .select: "cursorarrow"
         case .capture: "camera"
-        case .text: "textformat"
+        case .text: "textformat" // 日本語では「ああ」になるので、ToolButton で英語の形（Aa）に固定する
         case .mosaic: "checkerboard.rectangle"
         case .pen: "pencil"
         case .highlighter: "highlighter"
@@ -90,6 +90,8 @@ final class ToolbarModel {
     @ObservationIgnored var onToolTip: (String?) -> Void = { _ in }
     /// 色と太さの帯を出しているか。ツールを選ぶと出て、描き始めると消える
     var showsOptions = false
+    /// 帯に、ツールの代わりにカーソル強調の色と形を出しているか
+    var showsHighlightOptions = false
     // 矢印の三角を付ける端
     var arrowStartHead = false
     var arrowEndHead = true
@@ -109,12 +111,12 @@ final class ToolbarModel {
     func select(_ tool: Tool) {
         self.tool = tool
         if Tool.freehand.contains(tool) { lastFreehand = tool }
-        showsOptions = true
+        (showsOptions, showsHighlightOptions) = (true, false)
     }
 
     /// ツールバーのボタンから選ぶ。選択中のツールをもう一度押すと、帯を出し入れする
     func pick(_ tool: Tool) {
-        if self.tool == tool { showsOptions.toggle() } else { select(tool) }
+        if self.tool == tool, !showsHighlightOptions { showsOptions.toggle() } else { select(tool) }
     }
 }
 
@@ -175,8 +177,9 @@ struct ToolbarView: View {
         let slots: [(Tool?, CGFloat)] = [(.select, Self.barSize), (nil, 9), (.pen, Self.barSize), (nil, 9)]
             + Tool.groups.flatMap { $0.map { (Optional($0), Self.barSize) } + [(nil, 9)] }
             + [(nil, Self.barSize), (.capture, Self.barSize), (nil, 9), (nil, Self.barSize), (nil, Self.barSize), (nil, Self.barSize), (nil, 9), (nil, Self.barSize)]
-        let target: Tool = Tool.freehand.contains(model.tool) ? .pen : model.tool
-        let index = slots.firstIndex { $0.0 == target } ?? 0
+        let target: Tool = model.showsHighlightOptions ? .capture : Tool.freehand.contains(model.tool) ? .pen : model.tool
+        // カーソル強調のボタンは、撮影の 1 つ手前
+        let index = (slots.firstIndex { $0.0 == target } ?? 0) - (model.showsHighlightOptions ? 1 : 0)
         // 帯の最初のボタンの中心を、選んだボタンの中心に合わせる（余白 7 − 6、ボタンの差の半分 1）
         let start = 7 + slots.prefix(index).reduce(0) { $0 + $1.1 + 4 } - 6 + (Self.barSize - Self.optionSize) / 2
         return (start, 14 + slots.reduce(0) { $0 + $1.1 } + CGFloat(slots.count - 1) * 4)
@@ -184,12 +187,13 @@ struct ToolbarView: View {
 
     private var options: some View {
         let isHighlighter = model.tool == .highlighter
-        let key: WritableKeyPath<Config, String> = isHighlighter ? \.highlighterColor : \.strokeColor
+        let key: WritableKeyPath<Config, String> = model.showsHighlightOptions ? \.cursorHighlight.color
+            : isHighlighter ? \.highlighterColor : \.strokeColor
         let layout = isVertical ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
         // 選択ツールのときは、選んでいるものの種類に合わせたボタンを出す
         let kind = model.tool == .select ? model.selectedKind : model.tool
         return layout {
-            if model.tool == .capture {
+            if model.tool == .capture, !model.showsHighlightOptions {
                 ToolButton(symbol: "rectangle.dashed", label: "ドラッグした範囲を撮る", isSelected: !model.capturesWindow, size: Self.optionSize) { model.capturesWindow = false }
                 ToolButton(symbol: "macwindow", label: "クリックしたウィンドウを撮る", isSelected: model.capturesWindow, size: Self.optionSize) { model.capturesWindow = true }
                 ToolButton(symbol: "display", label: "画面全体を撮る", size: Self.optionSize, action: onCaptureScreen)
@@ -207,6 +211,15 @@ struct ToolbarView: View {
                 .accessibilityLabel("色 \(hex)")
             }
             separator
+            if model.showsHighlightOptions {
+                let style = store.config.cursorHighlight.style
+                ToolButton(symbol: "circle.circle", label: "輪", isSelected: style == .ring, size: Self.optionSize) { store.config.cursorHighlight.style = .ring }
+                ToolButton(symbol: "circle", label: "線だけ", isSelected: style == .outline, size: Self.optionSize) { store.config.cursorHighlight.style = .outline }
+                ToolButton(symbol: "circle.fill", label: "円", isSelected: style == .disc, size: Self.optionSize) { store.config.cursorHighlight.style = .disc }
+                separator
+                ToolButton(symbol: "dot.circle.and.hand.point.up.left.fill", label: "クリックした場所に波紋を出す",
+                           isSelected: store.config.cursorHighlight.clickRipple, size: Self.optionSize) { store.config.cursorHighlight.clickRipple.toggle() }
+            } else {
             if Tool.freehand.contains(model.tool) {
                 ForEach(Tool.freehand) { kind in
                     ToolButton(symbol: kind.symbol, label: kind.label, isSelected: model.tool == kind, size: Self.optionSize) { model.select(kind) }
@@ -236,6 +249,7 @@ struct ToolbarView: View {
                 .frame(width: store.config.clampedStrokeWidth, height: store.config.clampedStrokeWidth)
                 .frame(width: Self.optionSize, height: Self.optionSize)
             }
+            }
         }
         .padding(6)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -257,7 +271,12 @@ struct ToolbarView: View {
                 }
                 separator
             }
-            ToolButton(symbol: "cursorarrow.rays", label: "カーソル強調", isSelected: model.cursorHighlight, action: onCursorHighlight)
+            ToolButton(symbol: "cursorarrow.rays", label: "カーソル強調", isSelected: model.cursorHighlight) {
+                onCursorHighlight()
+                // 入れたときは、帯に強調の色と形を出す。切ったら、ツールの帯に戻す
+                model.showsHighlightOptions = model.cursorHighlight
+                if model.cursorHighlight { model.showsOptions = true }
+            }
             ToolButton(symbol: Tool.capture.symbol, label: Tool.capture.label, isSelected: model.tool == .capture) { model.pick(.capture) }
             separator
             ToolButton(symbol: "arrow.uturn.backward", label: "取り消す (⌘Z)", isEnabled: model.canUndo, action: onUndo)
@@ -292,6 +311,7 @@ private struct ToolButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
+                .environment(\.locale, Locale(identifier: "en"))
                 .font(.system(size: (size * 0.53).rounded(), weight: .regular))
                 .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary.opacity(isHovered ? 1 : 0.8)))
                 .frame(width: size, height: size)

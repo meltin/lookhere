@@ -17,6 +17,7 @@ import Testing
     config.hotkey = "ctrl+shift+d"
     config.strokeWidth = 9
     config.cursorHighlight.style = .disc
+    config.defaultTool = "select"
     config.cursorHighlight.clickRipple = true
     #expect(try JSONDecoder().decode(Config.self, from: JSONEncoder().encode(config)) == config)
 }
