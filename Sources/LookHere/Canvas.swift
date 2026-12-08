@@ -26,6 +26,8 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     private var grab: (point: CGPoint, before: [Stroke], resize: (anchor: CGPoint, corner: CGPoint)?)?
     /// ウィンドウを撮るとき、マウスの下の窓に出す枠
     var hoverRect: NSRect? { didSet { if hoverRect != oldValue { ink.needsDisplay = true } } }
+    /// 範囲を撮るときの照準。マウスの位置（画面の端から端までの線を引く）と、その周りを拡大した画像
+    var aim: (point: CGPoint, loupe: CGImage?)? { didSet { ink.needsDisplay = true } }
     // 色や太さを続けて変えている間は、取り消しの履歴を 1 つにまとめる
     private var isRestyling = false
     private var isAdoptingStyle = false
@@ -139,7 +141,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     /// ツールバーを閉じるとき。描いたものも取り消しの履歴も捨てる
     func reset() {
         textField?.removeFromSuperview()
-        (strokes, current, undoStack, redoStack, selected, grab, textField) = ([], nil, [], [], nil, nil, nil)
+        (strokes, current, undoStack, redoStack, selected, grab, textField, aim) = ([], nil, [], [], nil, nil, nil, nil)
         redraw()
     }
 
@@ -182,6 +184,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             commit(strokes.enumerated().filter { $0.offset != index }.map(\.element))
         } else if let tool = Tool.allCases.first(where: { $0.keyCode == code }) {
             if tool != .select { selected = nil }
+            if tool != .capture { aim = nil }
             model.select(tool)
             redraw()
             // マウスを動かす前から、選んだツールのカーソルにする
@@ -537,7 +540,35 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             Self.accent.setStroke()
             outline.stroke()
         }
+        if let aim { drawAim(at: aim.point, loupe: aim.loupe) }
         scheduleFadeTickIfNeeded()
+    }
+
+    /// 範囲を撮るときの照準。細かい位置を合わせやすいように、縦横の線と、マウスの周りの拡大を出す
+    private func drawAim(at point: CGPoint, loupe: CGImage?) {
+        // 明るい画面でも暗い画面でも見えるよう、白い線に黒い線を重ねる
+        for (color, width) in [(NSColor(white: 1, alpha: 0.5), CGFloat(1.5)), (NSColor(white: 0, alpha: 0.7), 0.5)] {
+            color.setFill()
+            NSRect(x: point.x - width / 2, y: 0, width: width, height: bounds.height).fill()
+            NSRect(x: 0, y: point.y - width / 2, width: bounds.width, height: width).fill()
+        }
+        guard let loupe, let context = NSGraphicsContext.current?.cgContext else { return }
+        // マウスの右下に出す。画面の端では、反対側へ回す
+        let (side, gap) = (CGFloat(120), CGFloat(18))
+        let box = NSRect(x: point.x + gap + side > bounds.maxX ? point.x - gap - side : point.x + gap,
+                         y: point.y - gap - side < 0 ? point.y + gap : point.y - gap - side, width: side, height: side)
+        let shape = NSBezierPath(roundedRect: box, xRadius: 16, yRadius: 16)
+        context.saveGState()
+        shape.addClip()
+        context.interpolationQuality = .none // 画素をぼかさず、そのまま大きくする
+        context.draw(loupe, in: box)
+        NSColor(white: 0, alpha: 0.6).setFill()
+        NSRect(x: box.midX - 0.25, y: box.minY, width: 0.5, height: side).fill()
+        NSRect(x: box.minX, y: box.midY - 0.25, width: side, height: 0.5).fill()
+        context.restoreGState()
+        shape.lineWidth = 2
+        NSColor(white: 0.1, alpha: 0.9).setStroke()
+        shape.stroke()
     }
 
     private func opacity(of stroke: Stroke, now: Date) -> Double {

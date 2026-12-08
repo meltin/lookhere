@@ -39,6 +39,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var tap: CFMachPort?
     private var isTapDrawing = false
     private var isCapturing = false
+    private var loupeFilter: SCContentFilter?
+    private var isLoupeBusy = false
     private var ownsCursor = false
     private var didPromptAccessibility = false
     private var activationRequest = 0
@@ -516,6 +518,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             canvasView.drag(to: inCanvas, constrained: isShift)
             moveRing(to: point)
             updateCursor(at: point)
+            updateCaptureHover(at: point)
         case .leftMouseUp:
             guard isTapDrawing else { return false }
             isTapDrawing = false
@@ -537,18 +540,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }.first { $0.contains(global) }
     }
 
-    // ウィンドウを撮るツールの間、マウスの下の窓に枠を出す
-    private func updateCaptureHover() {
-        // 撮っている最中は出さない（マウスが動くと枠が出直して、画像に写ってしまう）
-        guard let canvas, let canvasView, canvas.isVisible, model.tool == .capture, model.capturesWindow, !isCapturing,
+    // 撮影ツールの間の目印。ウィンドウを撮るときはマウスの下の窓に枠を、範囲を撮るときは照準（線と拡大）を出す
+    private func updateCaptureHover(at location: NSPoint? = nil) {
+        // 撮っている最中は出さない（マウスが動くと出直して、画像に写ってしまう）
+        guard let canvas, let canvasView, let toolbar, canvas.isVisible, model.tool == .capture, !isCapturing,
               let primary = NSScreen.screens.first else {
             canvasView?.hoverRect = nil
+            canvasView?.aim = nil
+            loupeFilter = nil
             return
         }
-        let mouse = NSEvent.mouseLocation
-        let frame = windowFrame(at: CGPoint(x: mouse.x, y: primary.frame.height - mouse.y))
-        canvasView.hoverRect = frame.map {
-            NSRect(x: $0.minX - canvas.frame.minX, y: primary.frame.height - $0.maxY - canvas.frame.minY, width: $0.width, height: $0.height)
+        let mouse = location ?? NSEvent.mouseLocation
+        guard !model.capturesWindow else {
+            canvasView.aim = nil
+            let frame = windowFrame(at: CGPoint(x: mouse.x, y: primary.frame.height - mouse.y))
+            canvasView.hoverRect = frame.map {
+                NSRect(x: $0.minX - canvas.frame.minX, y: primary.frame.height - $0.maxY - canvas.frame.minY, width: $0.width, height: $0.height)
+            }
+            return
+        }
+        canvasView.hoverRect = nil
+        guard canvas.frame.contains(mouse), !toolbarArea(of: toolbar).contains(mouse) else {
+            canvasView.aim = nil
+            return
+        }
+        // 拡大の画像は少し遅れて届く。届くまでは前の画像のまま、線だけ先に動かす
+        canvasView.aim = (CGPoint(x: mouse.x - canvas.frame.minX, y: mouse.y - canvas.frame.minY), canvasView.aim?.loupe)
+        refreshLoupe(at: mouse)
+    }
+
+    /// マウスの周り 30pt 四方を撮って、照準の拡大に渡す。前の 1 枚が終わるまで、次は撮らない
+    private func refreshLoupe(at mouse: NSPoint) {
+        guard !isLoupeBusy, let screen = canvas?.screen,
+              let displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { return }
+        isLoupeBusy = true
+        let side: CGFloat = 30
+        let configuration = SCStreamConfiguration()
+        // 画面の中の四角（左上が原点）
+        configuration.sourceRect = CGRect(x: mouse.x - screen.frame.minX - side / 2, y: screen.frame.maxY - mouse.y - side / 2, width: side, height: side)
+        configuration.width = Int(side * screen.backingScaleFactor)
+        configuration.height = Int(side * screen.backingScaleFactor)
+        configuration.showsCursor = false
+        Task {
+            defer { isLoupeBusy = false }
+            if loupeFilter == nil {
+                // 自分の窓（照準そのもの）は写さない。除けなければ、拡大は出さない
+                guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
+                      let display = content.displays.first(where: { $0.displayID == displayID }) else { return }
+                let own = content.applications.filter { $0.processID == getpid() }
+                guard !own.isEmpty else { return }
+                loupeFilter = SCContentFilter(display: display, excludingApplications: own, exceptingWindows: [])
+            }
+            // 画面の端では四角がはみ出して撮れないことがある。そのときは前の画像のままにする
+            guard let filter = loupeFilter,
+                  let image = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration),
+                  let aim = canvasView?.aim else { return }
+            canvasView?.aim = (aim.point, image)
         }
     }
 
@@ -623,6 +670,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 .intersection(CGRect(origin: .zero, size: screen.frame.size))
         }
         canvasView?.hoverRect = nil
+        canvasView?.aim = nil
         isCapturing = true
         let toolbarID = CGWindowID(toolbar.windowNumber)
         let scale = screen.backingScaleFactor
