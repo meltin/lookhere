@@ -2,13 +2,15 @@ import CoreGraphics
 import Testing
 @testable import LookHere
 
-@Test func arrowHeadWingsSitBehindTheTipOnBothSides() {
-    let wings = arrowHead(from: .zero, to: CGPoint(x: 10, y: 0), length: 2)
-    #expect(wings.count == 2)
-    #expect(abs(wings[0].x - (10 - 2 * cos(.pi / 6))) < 1e-9)
-    #expect(abs(wings[0].x - wings[1].x) < 1e-9)
-    #expect(abs(wings[0].y + wings[1].y) < 1e-9)
-    #expect(abs(abs(wings[0].y) - 1) < 1e-9)
+@Test func arrowOutlineIsSymmetricAndEndsAtTheTip() {
+    let outline = arrowOutline(from: .zero, to: CGPoint(x: 100, y: 0), width: 4, startHead: false, endHead: true)
+    #expect(outline.count == 8)
+    #expect(outline.contains(CGPoint(x: 100, y: 0)))
+    // 軸の上下で対称
+    #expect(abs(outline.map(\.y).reduce(0, +)) < 1e-9)
+    // 短い矢印でも、三角が始点より後ろへはみ出さない
+    #expect(arrowOutline(from: .zero, to: CGPoint(x: 6, y: 0), width: 10, startHead: true, endHead: true).allSatisfy { $0.x >= 0 && $0.x <= 6 })
+    #expect(arrowOutline(from: .zero, to: .zero, width: 4, startHead: false, endHead: true).isEmpty)
 }
 
 // 内蔵 1512×982 の上に、外付け 2048×1152 が (-211, 982) にある配置

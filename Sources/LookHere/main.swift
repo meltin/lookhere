@@ -136,7 +136,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             onUndo: { [weak self] in self?.canvasView?.undo() },
             onRedo: { [weak self] in self?.canvasView?.redo() },
             onClearAll: { [weak self] in self?.canvasView?.clearAll() },
-            onSettings: { [weak self] in self?.openSettings() },
             onClose: { [weak self] in self?.toggleToolbar() }
         ))
         return panel

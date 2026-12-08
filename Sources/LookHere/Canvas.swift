@@ -104,7 +104,10 @@ final class CanvasView: NSView {
             : NSColor(hex: config.strokeColor) ?? .systemRed
         // 蛍光ペンは文字の高さを覆えるよう、線の 4.5 倍の太さにする
         let width = config.clampedStrokeWidth * (isHighlighter ? 4.5 : 1)
+        // 番号は、いま出ている番号の続きから振る。全消去すると 1 に戻る
+        let number = (strokes.map(\.number).max() ?? 0) + 1
         current = Stroke(tool: model.tool, points: [point], color: color, width: width,
+                         isFilled: model.fillsShapes, number: model.tool == .counter ? number : 0,
                          startHead: model.arrowStartHead, endHead: model.arrowEndHead)
         needsDisplay = true
     }
@@ -112,17 +115,22 @@ final class CanvasView: NSView {
     /// `constrained` は Shift を押している間。線はまっすぐに、図形は縦横の長さを揃える
     func drag(to point: CGPoint, constrained: Bool = false) {
         guard let stroke = current, let start = stroke.points.first else { return }
-        // 図形は始点と終点だけ、線は通った点をすべて持つ
-        let isShape = [.arrow, .rectangle, .ellipse].contains(stroke.tool)
         let end = constrained ? constrainedPoint(tool: stroke.tool, start: start, point: point) : point
         var next = stroke
-        next.points = isShape || constrained ? [start, end] : stroke.points + [point]
+        // 図形は始点と終点だけ、番号は置く場所だけ、線は通った点をすべて持つ
+        next.points = stroke.tool == .counter ? [point] : stroke.tool.isShape || constrained ? [start, end] : stroke.points + [point]
         current = next
         needsDisplay = true
     }
 
     func end() {
         guard var stroke = current else { return }
+        // ドラッグせずに離したスポットライトは、画面全体が暗くなるだけなので捨てる
+        if stroke.tool == .spotlight, stroke.points.count < 2 {
+            current = nil
+            needsDisplay = true
+            return
+        }
         stroke.finishedAt = Date()
         commit(strokes + [stroke])
     }
@@ -132,13 +140,28 @@ final class CanvasView: NSView {
         NSColor(white: 0, alpha: 0.01).setFill()
         bounds.fill()
         let now = Date()
-        (strokes + (current.map { [$0] } ?? [])).forEach { draw($0, now: now) }
+        let all = strokes + (current.map { [$0] } ?? [])
+        // スポットライトがあれば、その四角の外を暗くする。ほかの線はその上に描く
+        let spots = all.filter { $0.tool == .spotlight }.compactMap(rect(of:))
+        if !spots.isEmpty {
+            let dim = NSBezierPath(rect: bounds)
+            spots.forEach { dim.append(NSBezierPath(roundedRect: $0, xRadius: 8, yRadius: 8)) }
+            dim.windingRule = .evenOdd
+            NSColor(white: 0, alpha: 0.55).setFill()
+            dim.fill()
+        }
+        all.forEach { draw($0, now: now) }
         scheduleFadeTickIfNeeded()
     }
 
     private func opacity(of stroke: Stroke, now: Date) -> Double {
         guard stroke.tool == .fading, let finishedAt = stroke.finishedAt else { return 1 }
         return fadeOpacity(age: now.timeIntervalSince(finishedAt))
+    }
+
+    private func rect(of stroke: Stroke) -> NSRect? {
+        guard let first = stroke.points.first, let last = stroke.points.last, stroke.points.count > 1 else { return nil }
+        return NSRect(x: min(first.x, last.x), y: min(first.y, last.y), width: abs(last.x - first.x), height: abs(last.y - first.y))
     }
 
     private func draw(_ stroke: Stroke, now: Date) {
@@ -153,26 +176,30 @@ final class CanvasView: NSView {
             path.move(to: first)
             stroke.points.forEach { path.line(to: $0) } // 1点だけでも点として描かれる
         case .arrow:
-            guard first != last else { return }
-            path.move(to: first)
-            path.line(to: last)
-            // 三角は引き終えてから付ける。引いている間は短い線に三角だけが目立つので出さない
-            guard stroke.finishedAt != nil else { break }
-            let ends = (stroke.endHead ? [(first, last)] : []) + (stroke.startHead ? [(last, first)] : [])
-            ends.forEach { from, to in
-                let head = NSBezierPath()
-                head.move(to: to)
-                arrowHead(from: from, to: to, length: stroke.width * 4.5).forEach { head.line(to: $0) }
-                head.close()
-                head.lineJoinStyle = .round
-                head.lineWidth = stroke.width
-                head.fill()
-                head.stroke()
-            }
+            let outline = arrowOutline(from: first, to: last, width: stroke.width, startHead: stroke.startHead, endHead: stroke.endHead)
+            guard let tip = outline.first else { return }
+            path.move(to: tip)
+            outline.dropFirst().forEach { path.line(to: $0) }
+            path.close()
+            path.lineWidth = 1 // 角を少し丸めるだけの縁
+            path.fill()
         case .rectangle, .ellipse:
-            let rect = NSRect(x: min(first.x, last.x), y: min(first.y, last.y),
-                              width: abs(last.x - first.x), height: abs(last.y - first.y))
+            guard let rect = rect(of: stroke) else { return }
             if stroke.tool == .rectangle { path.appendRect(rect) } else { path.appendOval(in: rect) }
+            if stroke.isFilled { path.fill() }
+        case .counter:
+            // 太さに合わせて大きくなる丸に、白い数字を入れる
+            let radius = max(12, stroke.width * 3)
+            NSBezierPath(ovalIn: NSRect(x: last.x - radius, y: last.y - radius, width: radius * 2, height: radius * 2)).fill()
+            let text = NSAttributedString(string: "\(stroke.number)", attributes: [
+                .font: NSFont.systemFont(ofSize: radius * 1.2, weight: .bold),
+                .foregroundColor: NSColor.white.withAlphaComponent(opacity(of: stroke, now: now)),
+            ])
+            let size = text.size()
+            text.draw(at: NSPoint(x: last.x - size.width / 2, y: last.y - size.height / 2))
+            return
+        case .spotlight:
+            return // 暗くする処理は draw(_:) の先頭でまとめて済ませている
         }
         path.stroke()
     }

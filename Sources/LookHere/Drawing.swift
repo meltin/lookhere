@@ -6,6 +6,10 @@ struct Stroke {
     // 描き始めたときの設定を持つ。あとで設定を変えても、描いた線は変わらない
     let color: NSColor
     let width: CGFloat
+    // 四角と楕円を塗りつぶすか
+    var isFilled = false
+    // 番号の目印に書く数
+    var number = 0
     // 矢印の三角を付ける端
     var startHead = false
     var endHead = false
@@ -22,7 +26,9 @@ func cocoaPoint(fromTap point: CGPoint, primaryHeight: CGFloat) -> CGPoint {
 func constrainedPoint(tool: Tool, start: CGPoint, point: CGPoint) -> CGPoint {
     let dx = point.x - start.x, dy = point.y - start.y
     switch tool {
-    case .rectangle, .ellipse:
+    case .counter:
+        return point
+    case .rectangle, .ellipse, .spotlight:
         let side = max(abs(dx), abs(dy))
         return CGPoint(x: start.x + (dx < 0 ? -side : side), y: start.y + (dy < 0 ? -side : side))
     case .pen, .highlighter, .fading, .arrow:
@@ -33,12 +39,25 @@ func constrainedPoint(tool: Tool, start: CGPoint, point: CGPoint) -> CGPoint {
     }
 }
 
-/// 矢じりの左右の羽の先。矢の先端 `to` と合わせて三角形になる
-func arrowHead(from: CGPoint, to: CGPoint, length: CGFloat) -> [CGPoint] {
-    let angle = atan2(to.y - from.y, to.x - from.x)
-    return [-CGFloat.pi / 6, CGFloat.pi / 6].map { spread in
-        CGPoint(x: to.x - length * cos(angle + spread), y: to.y - length * sin(angle + spread))
+/// 矢印の輪郭。三角のある端へ向かって軸が太くなる。短い矢印では三角も縮む
+func arrowOutline(from start: CGPoint, to end: CGPoint, width: CGFloat, startHead: Bool, endHead: Bool) -> [CGPoint] {
+    let length = hypot(end.x - start.x, end.y - start.y)
+    guard length > 0 else { return [] }
+    let along = CGPoint(x: (end.x - start.x) / length, y: (end.y - start.y) / length)
+    let headLength = min(width * 6, length / (startHead && endHead ? 2.2 : 1.5))
+    let headHalf = headLength * 0.5
+    let shaftHalf = min(width * 0.75, headHalf * 0.45)
+    // 三角が片方だけなら、反対の端は細くする
+    let startHalf = endHead && !startHead ? shaftHalf * 0.3 : shaftHalf
+    let endHalf = startHead && !endHead ? shaftHalf * 0.3 : shaftHalf
+    func point(_ distance: CGFloat, _ offset: CGFloat) -> CGPoint {
+        CGPoint(x: start.x + along.x * distance - along.y * offset, y: start.y + along.y * distance + along.x * offset)
     }
+    // 片側を始点から終点へたどり、反対側を折り返す
+    let side: [(CGFloat, CGFloat)] =
+        (startHead ? [(0, 0), (headLength, headHalf), (headLength, shaftHalf)] : [(0, startHalf)])
+        + (endHead ? [(length - headLength, shaftHalf), (length - headLength, headHalf), (length, 0)] : [(length, endHalf)])
+    return side.map { point($0.0, $0.1) } + side.reversed().map { point($0.0, -$0.1) }
 }
 
 /// 自動で消える線の不透明度。描き終えて 1.5 秒はそのまま、そこから 0.5 秒で消える
