@@ -11,7 +11,7 @@ struct Config: Codable, Equatable {
     var hotkey = "option+tab"
 
     struct CursorHighlight: Codable, Equatable {
-        var enabled = true
+        var enabled = false
         var color = "#FFCC00"
         var size = 72.0
 

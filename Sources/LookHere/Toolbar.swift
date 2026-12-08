@@ -59,7 +59,7 @@ enum ToolbarEdge: String, CaseIterable, Codable {
 @Observable
 final class ToolbarModel {
     var tool: Tool = .pen
-    var cursorHighlight = true
+    var cursorHighlight = false
 }
 
 struct ToolbarView: View {
