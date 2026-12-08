@@ -216,7 +216,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // 描画面は設定の窓より手前にあるので、出ていれば先に閉じる
         if toolbar?.isVisible == true { toggleToolbar() }
         let window = settingsWindow ?? {
-            let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(store: store)))
+            let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(store: store, onCheckForUpdates: { [weak self] in self?.updater.checkForUpdates() })))
             window.title = "LookHere の設定"
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false

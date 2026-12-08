@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @ObservedObject var store: SettingsStore
+    let onCheckForUpdates: () -> Void
     @State private var hotkeyDraft = ""
 
     var body: some View {
@@ -39,6 +40,11 @@ struct SettingsView: View {
                 Text("ショートカット")
             } footer: {
                 Text("例: option+tab、ctrl+shift+d。Return で反映します。")
+            }
+            Section("アップデート") {
+                LabeledContent("バージョン \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "-")") {
+                    Button("アップデートを確認…", action: onCheckForUpdates)
+                }
             }
             Section {
                 LabeledContent("設定ファイル", value: store.url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
