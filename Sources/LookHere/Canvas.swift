@@ -39,6 +39,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     var onMosaicChange: (Set<MosaicLook>) -> Void = { _ in }
     private var looks: Set<MosaicLook> = []
     private var textField: NSTextField?
+    private var textObserver: NSObjectProtocol?
 
     init(store: SettingsStore, model: ToolbarModel, onSettings: @escaping () -> Void, onClose: @escaping () -> Void,
          onCapture: @escaping (CaptureRequest) -> Void = { _ in }) {
@@ -386,6 +387,13 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         textField = field
         fitText()
         window?.makeFirstResponder(field)
+        // 日本語の変換中の文字は「文字が変わった」の知らせに乗らない。入力欄の中身そのものの変化を見て、枠を伸ばす
+        textObserver = NotificationCenter.default.addObserver(
+            forName: NSTextStorage.didProcessEditingNotification, object: (field.currentEditor() as? NSTextView)?.textStorage, queue: nil
+        ) { [weak self] _ in
+            // 中身を書き換えている最中には大きさを変えられないので、終わってから合わせる
+            DispatchQueue.main.async { self?.fitText() }
+        }
     }
 
     /// 入力欄を、打った文字の大きさに合わせる（上の端と左の端はそのまま）。周りの枠もこの大きさで描く
@@ -403,6 +411,8 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     private func finishText() {
         guard let field = textField else { return }
         textField = nil // 入力欄を外すと「編集が終わった」がもう一度来るので、先に手放す
+        textObserver.map(NotificationCenter.default.removeObserver)
+        textObserver = nil
         let stroke = Stroke(tool: .text, points: [.zero], color: field.textColor ?? .systemRed,
                             width: store.config.clampedStrokeWidth, text: field.stringValue, finishedAt: Date())
         // 入力欄の文字は、枠の左上から少し内側に描かれる
@@ -416,7 +426,6 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     }
 
     func controlTextDidEndEditing(_ notification: Notification) { finishText() }
-    func controlTextDidChange(_ notification: Notification) { fitText() }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         if selector == #selector(NSResponder.insertNewline(_:)) {

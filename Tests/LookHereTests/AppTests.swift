@@ -231,6 +231,13 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
     view.begin(at: CGPoint(x: 20, y: 150))
     let editor = try #require(window.firstResponder as? NSTextView)
     editor.insertText("a", replacementRange: editor.selectedRange())
+    // 変換中の文字でも、入力欄が文字に合わせて伸びる
+    let field = try #require(view.subviews.compactMap { $0 as? NSTextField }.first)
+    let narrow = field.frame.width
+    editor.setMarkedText("わたしのじっきかくにん", selectedRange: NSRange(location: 11, length: 0), replacementRange: editor.selectedRange())
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(field.frame.width > narrow * 3)
+    editor.insertText("", replacementRange: editor.markedRange()) // 変換をやめる
     editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
     editor.insertText("b", replacementRange: editor.selectedRange())
     editor.doCommand(by: #selector(NSResponder.cancelOperation(_:))) // Esc で確定
