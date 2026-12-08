@@ -131,9 +131,13 @@ struct ToolbarView: View {
     // 影が切れないように、ガラスの外側へ取る余白。窓を置くときにもこの分を引く
     static let shadowInset: CGFloat = 10
 
-    // 帯の厚み（ボタン 36 + 余白 8×2）と、ツールバーとのすき間。隠れている間、この分はクリックを線として扱う
-    static let optionsThickness: CGFloat = 52 + optionsGap
+    // 帯はツールバーより一回り小さくする（ボタン 28、余白 6、角丸 12）
+    private static let optionSize: CGFloat = 28
+    // 帯の厚みと、ツールバーとのすき間。隠れている間、この分はクリックを線として扱う
+    static let optionsThickness: CGFloat = optionSize + 12 + optionsGap
     private static let optionsGap: CGFloat = 8
+    // ツールバーの長さ。帯がはみ出さないように置くために測る
+    @State private var barLength: CGFloat = 0
     // 帯に並べる色。これ以外の色は設定画面で選ぶ
     private static let swatches = ["#FF3B30", "#FF9500", "#FFCC00", "#34C759", "#007AFF", "#FFFFFF"]
 
@@ -142,15 +146,37 @@ struct ToolbarView: View {
     var body: some View {
         // 帯は画面の内側に出す。隠れている間も場所は空けておく（窓の大きさを変えると、動かした位置がずれる）
         let edge = store.config.toolbarEdge
-        let outer = isVertical ? AnyLayout(HStackLayout(spacing: Self.optionsGap)) : AnyLayout(VStackLayout(spacing: Self.optionsGap))
-        outer {
-            if edge == .right || edge == .bottom { options }
+        // 帯は、選んでいるツールのボタンの真横に置く
+        let outer = isVertical
+            ? AnyLayout(HStackLayout(alignment: .tool, spacing: Self.optionsGap))
+            : AnyLayout(VStackLayout(alignment: .tool, spacing: Self.optionsGap))
+        let center = toolCenter
+        let (length, vertical) = (barLength, isVertical)
+        // ボタンの中心に帯の中心を合わせる。ツールバーの端からはみ出すときは、端で止める
+        let aligned = options
+            .alignmentGuide(VerticalAlignment.tool) { min(max($0.height / 2, center - (length - $0.height)), center) }
+            .alignmentGuide(HorizontalAlignment.tool) { min(max($0.width / 2, center - (length - $0.width)), center) }
+        return outer {
+            if edge == .right || edge == .bottom { aligned }
             bar
-            if edge == .left || edge == .top { options }
+                .alignmentGuide(VerticalAlignment.tool) { _ in center }
+                .alignmentGuide(HorizontalAlignment.tool) { _ in center }
+                .onGeometryChange(for: CGFloat.self) { vertical ? $0.size.height : $0.size.width } action: { barLength = $0 }
+            if edge == .left || edge == .top { aligned }
         }
-        // 帯の長さをツールバーに揃える（帯の中のスライダーが余りを埋める）
         .fixedSize()
         .padding(Self.shadowInset)
+    }
+
+    /// 選んでいるツールのボタンの中心が、ツールバーの先頭からどれだけ離れているか
+    private var toolCenter: CGFloat {
+        // bar の並びと同じ順。nil は区切り線（1 + 余白 4×2）か、ツールではないボタン
+        let slots: [(Tool?, CGFloat)] = [(.select, 36), (nil, 9), (.pen, 36), (nil, 9)]
+            + Tool.groups.flatMap { $0.map { (Optional($0), CGFloat(36)) } + [(nil, 9)] }
+            + [(nil, 36), (.capture, 36)]
+        let target: Tool = Tool.freehand.contains(model.tool) ? .pen : model.tool
+        let index = slots.firstIndex { $0.0 == target } ?? 0
+        return 8 + slots.prefix(index).reduce(0) { $0 + $1.1 + 4 } + 18
     }
 
     private var options: some View {
@@ -161,18 +187,17 @@ struct ToolbarView: View {
         let kind = model.tool == .select ? model.selectedKind : model.tool
         return layout {
             if model.tool == .capture {
-                ToolButton(symbol: "rectangle.dashed", label: "ドラッグした範囲を撮る", isSelected: !model.capturesWindow) { model.capturesWindow = false }
-                ToolButton(symbol: "macwindow", label: "クリックしたウィンドウを撮る", isSelected: model.capturesWindow) { model.capturesWindow = true }
-                ToolButton(symbol: "display", label: "画面全体を撮る", action: onCaptureScreen)
-                Spacer(minLength: 0)
+                ToolButton(symbol: "rectangle.dashed", label: "ドラッグした範囲を撮る", isSelected: !model.capturesWindow, size: Self.optionSize) { model.capturesWindow = false }
+                ToolButton(symbol: "macwindow", label: "クリックしたウィンドウを撮る", isSelected: model.capturesWindow, size: Self.optionSize) { model.capturesWindow = true }
+                ToolButton(symbol: "display", label: "画面全体を撮る", size: Self.optionSize, action: onCaptureScreen)
             } else {
             ForEach(Self.swatches, id: \.self) { hex in
                 let isSelected = store.config[keyPath: key].uppercased() == hex
                 Button { store.config[keyPath: key] = hex } label: {
                     Circle().fill(Color(nsColor: NSColor(hex: hex) ?? .white))
-                        .frame(width: 20, height: 20)
+                        .frame(width: 16, height: 16)
                         .overlay(Circle().strokeBorder(.primary.opacity(isSelected ? 1 : 0), lineWidth: 2).padding(-4))
-                        .frame(width: 36, height: 36)
+                        .frame(width: Self.optionSize, height: Self.optionSize)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -181,37 +206,36 @@ struct ToolbarView: View {
             separator
             if Tool.freehand.contains(model.tool) {
                 ForEach(Tool.freehand) { kind in
-                    ToolButton(symbol: kind.symbol, label: kind.label, isSelected: model.tool == kind) { model.select(kind) }
+                    ToolButton(symbol: kind.symbol, label: kind.label, isSelected: model.tool == kind, size: Self.optionSize) { model.select(kind) }
                 }
             }
             if kind == .arrow {
-                ToolButton(symbol: "arrowtriangle.backward", label: "始点に三角を付ける", isSelected: model.arrowStartHead) {
+                ToolButton(symbol: "arrowtriangle.backward", label: "始点に三角を付ける", isSelected: model.arrowStartHead, size: Self.optionSize) {
                     model.arrowStartHead.toggle()
                     onOptionChange()
                 }
-                ToolButton(symbol: "arrowtriangle.forward", label: "終点に三角を付ける", isSelected: model.arrowEndHead) {
+                ToolButton(symbol: "arrowtriangle.forward", label: "終点に三角を付ける", isSelected: model.arrowEndHead, size: Self.optionSize) {
                     model.arrowEndHead.toggle()
                     onOptionChange()
                 }
             }
             if kind == .rectangle || kind == .ellipse {
-                ToolButton(symbol: "square.fill", label: "塗りつぶす", isSelected: model.fillsShapes) {
+                ToolButton(symbol: "square.fill", label: "塗りつぶす", isSelected: model.fillsShapes, size: Self.optionSize) {
                     model.fillsShapes.toggle()
                     onOptionChange()
                 }
             }
             WidthSlider(value: $store.config.strokeWidth)
-                .frame(minWidth: isVertical ? 36 : 60, maxWidth: isVertical ? 36 : .infinity,
-                       minHeight: isVertical ? 60 : 36, maxHeight: isVertical ? .infinity : 36)
+                .frame(width: isVertical ? Self.optionSize : 96, height: isVertical ? 96 : Self.optionSize)
                 .accessibilityLabel("太さ")
             // 今の太さの見本
             Circle().fill(.primary)
                 .frame(width: store.config.clampedStrokeWidth, height: store.config.clampedStrokeWidth)
-                .frame(width: 36, height: 36)
+                .frame(width: Self.optionSize, height: Self.optionSize)
             }
         }
-        .padding(8)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(6)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .opacity(model.showsOptions ? 1 : 0)
         .allowsHitTesting(model.showsOptions)
     }
@@ -257,15 +281,16 @@ private struct ToolButton: View {
     let label: String
     var isSelected = false
     var isEnabled = true
+    var size: CGFloat = 36
     let action: () -> Void
     @State private var isHovered = false
 
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 19, weight: .regular))
+                .font(.system(size: (size * 0.53).rounded(), weight: .regular))
                 .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary.opacity(isHovered ? 1 : 0.8)))
-                .frame(width: 36, height: 36)
+                .frame(width: size, height: size)
                 .background(isSelected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.primary.opacity(isHovered ? 0.12 : 0)),
                             in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .contentShape(Rectangle())
@@ -327,4 +352,19 @@ final class WidthSliderView: NSView {
         NSColor.labelColor.setFill()
         NSBezierPath(ovalIn: NSRect(x: center.x - knob / 2, y: center.y - knob / 2, width: knob, height: knob)).fill()
     }
+}
+
+// 帯を、選んでいるツールのボタンに揃えるための目印
+private extension VerticalAlignment {
+    enum Tool: AlignmentID {
+        static func defaultValue(in context: ViewDimensions) -> CGFloat { context[VerticalAlignment.center] }
+    }
+    static let tool = VerticalAlignment(Tool.self)
+}
+
+private extension HorizontalAlignment {
+    enum Tool: AlignmentID {
+        static func defaultValue(in context: ViewDimensions) -> CGFloat { context[HorizontalAlignment.center] }
+    }
+    static let tool = HorizontalAlignment(Tool.self)
 }
