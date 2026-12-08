@@ -15,8 +15,16 @@ struct Stroke {
     // 矢印の三角を付ける端
     var startHead = false
     var endHead = false
+    // ぼかしの見た目と強さ
+    var mosaic = MosaicLook(style: .blur, strength: 8)
     // 描き終えた時刻。自動で消える線は、ここからの経過で薄くなる
     var finishedAt: Date?
+}
+
+/// ぼかしの見た目（ぼかし・モザイク）と強さ（pt）。同じ組み合わせのぼかしは、同じ画像から切り抜く
+struct MosaicLook: Hashable {
+    var style: Config.MosaicStyle
+    var strength: CGFloat
 }
 
 /// イベントタップの座標（主画面の左上が原点、下向き）を AppKit の画面座標（主画面の左下が原点、上向き）にする

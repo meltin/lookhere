@@ -232,3 +232,24 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
     editor.doCommand(by: #selector(NSResponder.cancelOperation(_:))) // Esc で確定
     #expect(view.strokes.map(\.text) == ["a\nb"])
 }
+
+@MainActor @Test func mosaicKeepsItsOwnLookUntilSelected() async throws {
+    let store = SettingsStore(url: FileManager.default.temporaryDirectory.appending(path: "lh-\(UUID().uuidString)/config.json"))
+    let model = ToolbarModel()
+    let (view, window) = makeCanvas(store: store, model: model)
+    model.select(.mosaic)
+    view.begin(at: CGPoint(x: 20, y: 20))
+    view.drag(to: CGPoint(x: 80, y: 80), constrained: false)
+    view.end()
+    // 帯で次のぼかしの見た目を変えても、描いてあるものは変わらない
+    store.config.mosaicStyle = .pixel
+    #expect(view.strokes.map(\.mosaic.style) == [.blur])
+    // 選ぶと帯に今の見た目が映り、変えるとそのぼかしだけが変わる
+    model.select(.select)
+    view.begin(at: CGPoint(x: 50, y: 50))
+    view.end()
+    #expect(store.config.mosaicStyle == .blur)
+    store.config.mosaicStrength = 15
+    #expect(view.strokes.map(\.mosaic.strength) == [15])
+    _ = window
+}

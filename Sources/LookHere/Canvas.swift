@@ -33,11 +33,11 @@ final class CanvasView: NSView, NSTextFieldDelegate {
 
     // 線はこの子ビューに描く。ぼかしの面をその下に挟むため
     private let ink = InkView()
-    /// 描画面の下にある画面を、全体ぼかした画像。ぼかしの四角は、これを切り抜いて描く（AppDelegate が映像から作って渡す）
-    var backdrop: CGImage? { didSet { ink.needsDisplay = true } }
-    /// ぼかしが 1 つでもあるか（描いている途中のものを含む）が変わったとき。映像を流し始める・止めるのに使う
-    var onMosaicChange: (Bool) -> Void = { _ in }
-    private var hasMosaic = false
+    /// 描画面の下にある画面を、見た目と強さごとに全体ぼかした画像。ぼかしの四角は、これを切り抜いて描く（AppDelegate が映像から作って渡す）
+    var backdrops: [MosaicLook: CGImage] = [:] { didSet { ink.needsDisplay = true } }
+    /// いま要る見た目と強さの組（描いている途中のものを含む）が変わったとき。空なら映像を止める
+    var onMosaicChange: (Set<MosaicLook>) -> Void = { _ in }
+    private var looks: Set<MosaicLook> = []
     private var textField: NSTextField?
 
     init(store: SettingsStore, model: ToolbarModel, onSettings: @escaping () -> Void, onClose: @escaping () -> Void,
@@ -65,10 +65,10 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     // MARK: 一覧の更新
 
     private func redraw() {
-        let mosaic = (strokes + (current.map { [$0] } ?? [])).contains { $0.tool == .mosaic }
-        if mosaic != hasMosaic {
-            hasMosaic = mosaic
-            onMosaicChange(mosaic)
+        let needed = Set((strokes + (current.map { [$0] } ?? [])).filter { $0.tool == .mosaic }.map(\.mosaic))
+        if needed != looks {
+            looks = needed
+            onMosaicChange(needed)
         }
         ink.needsDisplay = true
         // ツールバーのボタンの見た目に使う。同じ値は書かない（書くたびにツールバーが描き直される）
@@ -190,6 +190,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         current = Stroke(tool: model.tool, points: [point], color: color, width: width,
                          isFilled: model.fillsShapes, number: model.tool == .counter ? number : 0,
                          startHead: model.arrowStartHead, endHead: model.arrowEndHead)
+        current?.mosaic = MosaicLook(style: config.mosaicStyle, strength: config.clampedMosaicStrength)
         redraw()
     }
 
@@ -303,6 +304,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         store.config.strokeWidth = stroke.width / styleScale(stroke)
         if stroke.tool == .arrow { (model.arrowStartHead, model.arrowEndHead) = (stroke.startHead, stroke.endHead) }
         if [.rectangle, .ellipse].contains(stroke.tool) { model.fillsShapes = stroke.isFilled }
+        if stroke.tool == .mosaic { (store.config.mosaicStyle, store.config.mosaicStrength) = (stroke.mosaic.style, stroke.mosaic.strength) }
         isAdoptingStyle = false
     }
 
@@ -310,15 +312,17 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     func applyOptionsToSelected() { restyleSelected(with: store.config) }
 
     private func restyleSelected(with config: Config) {
-        guard !isAdoptingStyle, let index = selected, strokes.indices.contains(index) else { return }
+        // 選択ツールのときだけ。ほかのツールで帯を触っても、前に選んだものは変えない
+        guard !isAdoptingStyle, model.tool == .select, let index = selected, strokes.indices.contains(index) else { return }
         var stroke = strokes[index]
         let color = (NSColor(hex: config.strokeColor) ?? stroke.color).withAlphaComponent(stroke.color.alphaComponent)
         let width = config.clampedStrokeWidth * styleScale(stroke)
         let heads = stroke.tool == .arrow ? (model.arrowStartHead, model.arrowEndHead) : (stroke.startHead, stroke.endHead)
         let isFilled = [.rectangle, .ellipse].contains(stroke.tool) ? model.fillsShapes : stroke.isFilled
+        let mosaic = stroke.tool == .mosaic ? MosaicLook(style: config.mosaicStyle, strength: config.clampedMosaicStrength) : stroke.mosaic
         guard color.hex != stroke.color.hex || width != stroke.width || heads != (stroke.startHead, stroke.endHead)
-            || isFilled != stroke.isFilled else { return }
-        (stroke.color, stroke.width, stroke.startHead, stroke.endHead, stroke.isFilled) = (color, width, heads.0, heads.1, isFilled)
+            || isFilled != stroke.isFilled || mosaic != stroke.mosaic else { return }
+        (stroke.color, stroke.width, stroke.startHead, stroke.endHead, stroke.isFilled, stroke.mosaic) = (color, width, heads.0, heads.1, isFilled, mosaic)
         if !isRestyling {
             (undoStack, redoStack, isRestyling) = (undoStack + [strokes], [], true)
         }
@@ -493,7 +497,8 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             guard let rect = rect(of: stroke), let context = NSGraphicsContext.current?.cgContext else { return }
             context.saveGState()
             context.clip(to: rect)
-            if let backdrop {
+            // 強さを変えた直後は、その強さの画像がまだない。届くまで、ほかの強さの画像で隠す
+            if let backdrop = backdrops[stroke.mosaic] ?? backdrops.values.first {
                 context.draw(backdrop, in: bounds)
             } else {
                 // 映像がまだ届いていない間と、画面収録の許可がないときは、灰色で隠す

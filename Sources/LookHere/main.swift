@@ -109,7 +109,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 wave.opacity = 0
             }
         }
-        backdrop?.setStyle(config.mosaicStyle, strength: config.clampedMosaicStrength)
         // ツールバーのボタンで切り替えた状態を、関係ない設定の変更で戻さない
         if old?.cursorHighlight.enabled != config.cursorHighlight.enabled {
             setCursorHighlight(config.cursorHighlight.enabled)
@@ -525,20 +524,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// 描いた線ごと画面を撮って、クリップボードとデスクトップに保存する。`request` が nil なら画面全体。
     /// ツールバーは写さない。初回は macOS が「画面収録」の許可を求める
     /// ぼかしに使う映像を流し始める・止める。LookHere の窓を除いた画面を映像として受け取り、
-    /// 1 コマずつぼかして描画面に渡す。ぼかしが 1 つでもある間だけ流す（その間、macOS が収録中の印を出す）
-    private func setBackdrop(_ isOn: Bool) {
-        backdropTask?.cancel()
-        guard isOn else {
+    /// 1 コマずつ、要る見た目と強さの分だけぼかして描画面に渡す。ぼかしが 1 つでもある間だけ流す（その間、macOS が収録中の印を出す）
+    private func setBackdrop(_ looks: Set<MosaicLook>) {
+        guard !looks.isEmpty else {
+            backdropTask?.cancel()
             let old = backdrop?.stream
             backdrop = nil
-            canvasView?.backdrop = nil
+            canvasView?.backdrops = [:]
             Task { try? await old?.stopCapture() }
             return
         }
+        backdrop?.setLooks(looks)
         guard backdrop == nil, let screen = canvas?.screen,
               let displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { return }
-        let output = BackdropStream { [weak self] in if self?.backdrop != nil { self?.canvasView?.backdrop = $0 } }
-        output.setStyle(store.config.mosaicStyle, strength: store.config.clampedMosaicStrength)
+        let output = BackdropStream { [weak self] in if self?.backdrop != nil { self?.canvasView?.backdrops = $0 } }
+        output.setLooks(looks)
         backdrop = output
         let size = screen.frame.size
         backdropTask = Task {
@@ -674,23 +674,22 @@ final class BackdropStream: NSObject, SCStreamOutput, @unchecked Sendable {
     static let scale: CGFloat = 0.5
     var stream: SCStream?
     private let context = CIContext()
-    private let onFrame: @MainActor (CGImage) -> Void
-    // 見た目と強さ（pt）。映像を受け取るスレッドから読むので、鍵をかける
+    private let onFrame: @MainActor ([MosaicLook: CGImage]) -> Void
+    // 作る画像の見た目と強さの組と、最後のコマ。映像を受け取るスレッドから読むので、鍵をかける
     private let lock = NSLock()
-    private var look = (style: Config.MosaicStyle.blur, strength: CGFloat(8))
-
+    private var looks: Set<MosaicLook> = []
     private var last: CIImage?
 
-    func setStyle(_ style: Config.MosaicStyle, strength: CGFloat) {
+    init(onFrame: @escaping @MainActor ([MosaicLook: CGImage]) -> Void) { self.onFrame = onFrame }
+
+    func setLooks(_ looks: Set<MosaicLook>) {
         let image = lock.withLock {
-            look = (style, strength)
+            self.looks = looks
             return last
         }
         // 画面が止まっていると次のコマが来ないので、最後のコマを描き直す
         if let image { DispatchQueue.global(qos: .userInteractive).async { self.render(image) } }
     }
-
-    init(onFrame: @escaping @MainActor (CGImage) -> Void) { self.onFrame = onFrame }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         // 画面が変わっていないコマには、画像が付かない
@@ -701,14 +700,16 @@ final class BackdropStream: NSObject, SCStreamOutput, @unchecked Sendable {
     }
 
     private func render(_ image: CIImage) {
-        let look = lock.withLock { self.look }
-        let hidden = switch look.style {
-        case .blur: image.clampedToExtent().applyingGaussianBlur(sigma: look.strength * Self.scale)
-        case .pixel: image.clampedToExtent().applyingFilter("CIPixellate", parameters: [
-                kCIInputScaleKey: look.strength * 2 * Self.scale, kCIInputCenterKey: CIVector(x: 0, y: 0),
-            ])
+        let looks = lock.withLock { self.looks }
+        let frames = looks.reduce(into: [MosaicLook: CGImage]()) { frames, look in
+            let hidden = switch look.style {
+            case .blur: image.clampedToExtent().applyingGaussianBlur(sigma: look.strength * Self.scale)
+            case .pixel: image.clampedToExtent().applyingFilter("CIPixellate", parameters: [
+                    kCIInputScaleKey: look.strength * 2 * Self.scale, kCIInputCenterKey: CIVector(x: 0, y: 0),
+                ])
+            }
+            frames[look] = context.createCGImage(hidden, from: image.extent)
         }
-        guard let frame = context.createCGImage(hidden, from: image.extent) else { return }
-        DispatchQueue.main.async { self.onFrame(frame) }
+        DispatchQueue.main.async { self.onFrame(frames) }
     }
 }

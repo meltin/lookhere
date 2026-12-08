@@ -11,7 +11,7 @@ struct Config: Codable, Equatable {
     var hotkey = "option+tab"
     /// ツールバーを出したときに選ぶツール（Tool の名前。知らない名前ならペン）
     var defaultTool = "pen"
-    /// ぼかしの見た目（blur はぼかし、pixel はモザイク）と強さ。描いてあるぼかしすべてに効く
+    /// 次に描くぼかしの見た目（blur はぼかし、pixel はモザイク）と強さ
     var mosaicStyle = MosaicStyle.blur
     var mosaicStrength = 8.0
 
