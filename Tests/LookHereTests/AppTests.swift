@@ -215,3 +215,17 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
         _ = window
     }
 }
+
+@MainActor @Test func returnBreaksTheLineWhileTypingText() async throws {
+    let store = SettingsStore(url: FileManager.default.temporaryDirectory.appending(path: "lh-\(UUID().uuidString)/config.json"))
+    let model = ToolbarModel()
+    model.select(.text)
+    let (view, window) = makeCanvas(store: store, model: model)
+    view.begin(at: CGPoint(x: 20, y: 150))
+    let editor = try #require(window.firstResponder as? NSTextView)
+    editor.insertText("a", replacementRange: editor.selectedRange())
+    editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+    editor.insertText("b", replacementRange: editor.selectedRange())
+    editor.doCommand(by: #selector(NSResponder.cancelOperation(_:))) // Esc で確定
+    #expect(view.strokes.map(\.text) == ["a\nb"])
+}

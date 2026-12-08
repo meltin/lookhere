@@ -343,7 +343,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         ])
     }
 
-    // 押した場所に入力欄を置く。Return、Esc、ほかの場所のクリックで確定する
+    // 押した場所に入力欄を置く。Return で改行し、Esc かほかの場所のクリックで確定する
     private func startText(at point: CGPoint, config: Config) {
         let field = NSTextField(string: "")
         field.font = font(width: config.clampedStrokeWidth)
@@ -351,6 +351,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
+        field.usesSingleLineMode = false
         field.delegate = self
         let height = field.fittingSize.height
         field.frame = NSRect(x: point.x, y: point.y - height / 2, width: max(bounds.maxX - point.x - 8, 80), height: height)
@@ -376,6 +377,13 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     func controlTextDidEndEditing(_ notification: Notification) { finishText() }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        if selector == #selector(NSResponder.insertNewline(_:)) {
+            // Return は改行。行が増えた分、入力欄を上の端はそのままに下へ伸ばす
+            textView.insertNewlineIgnoringFieldEditor(nil)
+            let height = control.frame.height + NSLayoutManager().defaultLineHeight(for: control.font ?? font(width: 1))
+            control.frame = NSRect(x: control.frame.minX, y: control.frame.maxY - height, width: control.frame.width, height: height)
+            return true
+        }
         guard selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
         finishText() // Esc は入力の確定に使い、ツールバーは閉じない
         return true
