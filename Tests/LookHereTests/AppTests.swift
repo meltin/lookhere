@@ -264,3 +264,27 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
     #expect(view.strokes.map(\.mosaic.strength) == [15])
     _ = window
 }
+
+@MainActor @Test func textAndCounterResizeFromTheirCorners() async throws {
+    let store = SettingsStore(url: FileManager.default.temporaryDirectory.appending(path: "lh-\(UUID().uuidString)/config.json"))
+    let model = ToolbarModel()
+    let (view, window) = makeCanvas(store: store, model: model)
+    model.select(.counter)
+    view.begin(at: CGPoint(x: 100, y: 100))
+    view.end()
+    let before = view.strokes[0].width // 太さ 4 の番号は、半径 9 の丸
+    model.select(.select)
+    view.begin(at: CGPoint(x: 100, y: 100))
+    view.end()
+    // 右上のつまみを外へ引くと大きくなり、左下の角は動かない
+    view.begin(at: CGPoint(x: 109, y: 109))
+    view.drag(to: CGPoint(x: 127, y: 127))
+    view.end()
+    let after = view.strokes[0]
+    #expect(after.width > before * 1.5)
+    #expect(abs(after.points[0].x - after.width * 2.2 - 91) < 0.01)
+    #expect(abs(store.config.strokeWidth - after.width) < 0.01, "\(store.config.strokeWidth) \(after.width)") // 帯の太さにも映る
+    view.undo()
+    #expect(view.strokes[0].width == before)
+    _ = window
+}

@@ -228,7 +228,9 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     func drag(to point: CGPoint, constrained: Bool = false) {
         if let grab, let index = selected, grab.before.indices.contains(index) {
             var moved = grab.before[index]
-            if let resize = grab.resize {
+            if let resize = grab.resize, [.text, .counter].contains(moved.tool) {
+                moved = rescaled(moved, anchor: resize.anchor, corner: resize.corner, to: point)
+            } else if let resize = grab.resize {
                 let (anchor, corner) = (resize.anchor, resize.corner)
                 // 反対の角を軸に、つまみの動きに合わせて伸び縮みさせる（幅や高さのない線は、その向きには伸ばさない）
                 let sx = corner.x == anchor.x ? 1 : (point.x - anchor.x) / (corner.x - anchor.x)
@@ -255,9 +257,11 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     func end() {
         if let grab {
             // 動かしていたら、動かす前を取り消しの履歴に積む
-            if let index = selected, grab.before.indices.contains(index), grab.before[index].points != strokes[index].points {
+            if let index = selected, grab.before.indices.contains(index),
+               grab.before[index].points != strokes[index].points || grab.before[index].width != strokes[index].width {
                 undoStack = undoStack + [grab.before]
                 redoStack = []
+                adoptStyle(of: strokes[index]) // つまみで変えた大きさを、帯の太さに映す
             }
             self.grab = nil
             redraw()
@@ -313,11 +317,26 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         }
     }
 
-    /// 大きさを変えるつまみを置く四角。1 点だけの目印とテキストは、太さで大きさを変えるので出さない
+    /// 大きさを変えるつまみを置く四角。点 1 つだけの線には出さない
     private func handleBox(of stroke: Stroke) -> NSRect? {
-        guard stroke.points.count > 1, ![.text, .counter].contains(stroke.tool) else { return nil }
+        if [.text, .counter].contains(stroke.tool) { return frame(of: stroke) }
+        guard stroke.points.count > 1 else { return nil }
         let xs = stroke.points.map(\.x), ys = stroke.points.map(\.y)
         return NSRect(x: xs.min() ?? 0, y: ys.min() ?? 0, width: (xs.max() ?? 0) - (xs.min() ?? 0), height: (ys.max() ?? 0) - (ys.min() ?? 0))
+    }
+
+    /// テキストと番号は、太さで大きさが決まる。つまみを引いた分だけ太さを変え、反対の角は動かさない
+    private func rescaled(_ stroke: Stroke, anchor: CGPoint, corner: CGPoint, to point: CGPoint) -> Stroke {
+        let scale = hypot(point.x - anchor.x, point.y - anchor.y) / max(hypot(corner.x - anchor.x, corner.y - anchor.y), 1)
+        var next = stroke
+        // 文字の大きさは 10 + 太さ × 3、番号の半径は 太さ × 2.2。帯のスライダーと同じ 1〜20 に収める
+        let width = stroke.tool == .text ? ((10 + stroke.width * 3) * scale - 10) / 3 : counterRadius(stroke) * scale / 2.2
+        next.width = min(max(width, 1), 20)
+        let size = frame(of: next).size
+        let origin = CGPoint(x: corner.x > anchor.x ? anchor.x : anchor.x - size.width, y: corner.y > anchor.y ? anchor.y : anchor.y - size.height)
+        // テキストは左下、番号は中心が位置
+        next.points = [stroke.tool == .text ? origin : CGPoint(x: origin.x + size.width / 2, y: origin.y + size.height / 2)]
+        return next
     }
 
     private func corners(of box: NSRect) -> [CGPoint] {
@@ -465,9 +484,8 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         if let index = selected, strokes.indices.contains(index) {
             // 枠は、つまみのある四隅を通る実線。つまみのないもの（テキスト・番号）は、少し外側を囲む
             let box = handleBox(of: strokes[index])
-            // つまみのある四角は角をつまみが隠す。つまみのないものは、打っているときの枠と同じ丸みにする
-            let outline = box.map { NSBezierPath(rect: $0) } ?? NSBezierPath(
-                roundedRect: frame(of: strokes[index]).insetBy(dx: -6, dy: -6), xRadius: Self.cornerRadius, yRadius: Self.cornerRadius)
+            // つまみのないもの（点 1 つだけの線）は、少し外側を囲む
+            let outline = NSBezierPath(rect: box ?? frame(of: strokes[index]).insetBy(dx: -4, dy: -4))
             outline.lineWidth = 2.5
             Self.accent.setStroke()
             outline.stroke()
