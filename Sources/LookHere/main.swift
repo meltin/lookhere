@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var ring: NSWindow?
     private var ripple: NSWindow?
     private let wave = CALayer()
+    private let spark = CAShapeLayer()
     private var toolbar: NSPanel?
     private var canvas: CanvasPanel?
     private var canvasView: CanvasView?
@@ -117,6 +118,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 wave.borderWidth = 3
                 wave.borderColor = color.cgColor
                 wave.opacity = 0
+                // きらめきは、4 つの先のとがった星
+                if spark.superlayer == nil { host.addSublayer(spark) }
+                spark.frame = wave.frame
+                let (center, outer) = (size * 0.7, size * 0.65)
+                let star = CGMutablePath()
+                (0..<8).forEach { i in
+                    let (radius, angle) = (i.isMultiple(of: 2) ? outer : outer * 0.2, CGFloat(i) * .pi / 4)
+                    let point = CGPoint(x: center + radius * cos(angle), y: center + radius * sin(angle))
+                    if i == 0 { star.move(to: point) } else { star.addLine(to: point) }
+                }
+                star.closeSubpath()
+                spark.path = star
+                spark.fillColor = color.cgColor
+                spark.opacity = 0
             }
         }
         // ツールバーのボタンで切り替えた状態を、関係ない設定の変更で戻さない
@@ -215,15 +230,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
               let ripple else { return }
         ripple.setFrameOrigin(NSPoint(x: p.x - ripple.frame.width / 2, y: p.y - ripple.frame.height / 2))
         ripple.orderFrontRegardless()
+        let isSparkle = store.config.cursorHighlight.clickEffect == .sparkle
         let grow = CABasicAnimation(keyPath: "transform.scale")
-        (grow.fromValue, grow.toValue) = (0.3, 1)
-        let fade = CABasicAnimation(keyPath: "opacity")
-        (fade.fromValue, fade.toValue) = (1, 0)
+        (grow.fromValue, grow.toValue) = (isSparkle ? 0.1 : 0.3, 1)
+        let fade = CAKeyframeAnimation(keyPath: "opacity")
+        // きらめきは、広がりきるまで光ったままにしてから消す
+        (fade.values, fade.keyTimes) = ([1, isSparkle ? 1 : 0.5, 0], [0, 0.5, 1])
+        // きらめきは、広がりながら 8 分の 1 回転する
+        let turn = CABasicAnimation(keyPath: "transform.rotation.z")
+        (turn.fromValue, turn.toValue) = (0, isSparkle ? -CGFloat.pi / 4 : 0)
         let group = CAAnimationGroup()
-        group.animations = [grow, fade]
-        group.duration = 0.45
+        group.animations = [grow, fade, turn]
+        group.duration = isSparkle ? 0.55 : 0.45
         group.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        wave.add(group, forKey: "ripple")
+        (isSparkle ? spark : wave).add(group, forKey: "ripple")
     }
 
     // 描いている間は、タップが受け取った位置をそのまま渡す。

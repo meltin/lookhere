@@ -24,8 +24,14 @@ struct Config: Codable, Equatable {
         var color = "#FFCC00"
         var size = 72.0
         var style = Style.ring
-        /// クリックした場所に波紋を出す。カーソル強調を出している間だけ働く
+        /// クリックした場所に効果を出す。カーソル強調を出している間だけ働く
         var clickRipple = false
+        /// その効果の形。波紋（広がる輪）か、きらめき（回りながら広がる星）
+        var clickEffect = ClickEffect.ripple
+
+        enum ClickEffect: String, Codable {
+            case ripple, sparkle
+        }
 
         /// 輪（縁と薄い塗り）、線（縁だけ）、円（塗りだけ）
         enum Style: String, Codable, CaseIterable {
@@ -42,6 +48,7 @@ struct Config: Codable, Equatable {
             size = try values.decodeIfPresent(Double.self, forKey: .size) ?? defaults.size
             style = try values.decodeIfPresent(Style.self, forKey: .style) ?? defaults.style
             clickRipple = try values.decodeIfPresent(Bool.self, forKey: .clickRipple) ?? defaults.clickRipple
+            clickEffect = try values.decodeIfPresent(ClickEffect.self, forKey: .clickEffect) ?? defaults.clickEffect
         }
     }
 

@@ -86,7 +86,13 @@ struct SettingsView: View {
                     Slider(value: $store.config.cursorHighlight.size, in: 32...200, step: 4)
                     Text("\(Int(store.config.cursorHighlight.size))").monospacedDigit().frame(width: 28, alignment: .trailing)
                 }
-                Toggle("クリックした場所に波紋を出す", isOn: $store.config.cursorHighlight.clickRipple)
+                Toggle("クリックした場所に効果を出す", isOn: $store.config.cursorHighlight.clickRipple)
+                Picker("効果", selection: $store.config.cursorHighlight.clickEffect) {
+                    Text("波紋").tag(Config.CursorHighlight.ClickEffect.ripple)
+                    Text("きらめき").tag(Config.CursorHighlight.ClickEffect.sparkle)
+                }
+                .pickerStyle(.segmented)
+                .disabled(!store.config.cursorHighlight.clickRipple)
             }
         case .about:
             Section {
