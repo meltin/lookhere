@@ -409,6 +409,7 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
         view.undo()
         // 矢印のまま、枠の線の上を押すと、選んで動かせる
         model.select(.arrow)
+        store.config.strokeColor = "#0000FF"
         #expect(view.cursor(at: CGPoint(x: 40, y: 80)) == .openHand && view.cursor(at: CGPoint(x: 80, y: 80)) == .crosshair)
         view.begin(at: CGPoint(x: 40, y: 80))
         view.drag(to: CGPoint(x: 50, y: 80))
@@ -420,6 +421,8 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
         view.drag(to: CGPoint(x: 100, y: 90))
         view.end()
         #expect(model.tool == .arrow && view.selected == nil && view.strokes.map(\.tool) == [.rectangle, .arrow])
+        // 掴んでいる間は帯に四角の色が出るが、次に描くものには引き継がない。掴んでいた四角の色も変わらない
+        #expect(store.config.strokeColor == "#0000FF" && view.strokes[1].color.hex == "#0000FF" && view.strokes[0].color.hex != "#0000FF")
         // 掴んだあとに V を自分で押したとき、V を自分で選んだときは、何もない場所を押してもツールは変わらない
         view.begin(at: CGPoint(x: 50, y: 80))
         view.end()

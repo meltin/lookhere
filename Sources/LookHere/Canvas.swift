@@ -269,7 +269,14 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         // 画面を触ったら、カーソル強調とクリックの効果の帯はしまう。残すと、選択ツールで選んだものの帯が出ない
         if model.extraOptions != nil { (model.showsOptions, model.extraOptions) = (false, nil) }
         // V にしていなくても、描いたものの上を押したら、選択ツールに替えて掴む
-        if grabsImplicitly, hitIndex(at: point) != nil { model.selectTemporarily() }
+        if grabsImplicitly, hitIndex(at: point) != nil {
+            let (config, heads, fills) = (store.config, (model.arrowStartHead, model.arrowEndHead), model.fillsShapes)
+            model.selectTemporarily { [store, model] in
+                (store.config.strokeColor, store.config.strokeWidth) = (config.strokeColor, config.strokeWidth)
+                (store.config.mosaicStyle, store.config.mosaicStrength) = (config.mosaicStyle, config.mosaicStrength)
+                ((model.arrowStartHead, model.arrowEndHead), model.fillsShapes) = (heads, fills)
+            }
+        }
         if model.tool == .select {
             // 選んでいるものの四隅のつまみを掴んだら大きさを変え、その少し外側を掴んだら回す
             if let index = selected, strokes.indices.contains(index), let box = handleBox(of: strokes[index]) {
