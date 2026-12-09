@@ -249,8 +249,9 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             commit(strokes.enumerated().filter { $0.offset != index }.map(\.element))
         } else if let tool = Tool.allCases.first(where: { $0.keyCode == code }) {
             if tool != .select { selected = nil }
-            if tool != .capture { aim = nil }
-            model.select(tool)
+            // 撮影のキーをもう一度押すと、バーのボタンと同じく、撮るのをやめて前のツールに戻る
+            if tool == .capture, model.tool == .capture { model.pick(tool) } else { model.select(tool) }
+            if model.tool != .capture { aim = nil }
             redraw()
             // マウスを動かす前から、選んだツールのカーソルにする
             if let window { cursor(at: convert(window.mouseLocationOutsideOfEventStream, from: nil)).set() }

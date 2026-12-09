@@ -473,3 +473,16 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
         _ = window
     }
 }
+
+@MainActor @Test func pressingTheCaptureKeyAgainReturnsToThePreviousTool() async throws {
+    try await withTemporaryStore { store in
+        let model = ToolbarModel()
+        let (view, window) = makeCanvas(store: store, model: model)
+        model.select(.arrow)
+        view.keyDown(with: try key(kVK_ANSI_C))
+        #expect(model.tool == .capture)
+        view.keyDown(with: try key(kVK_ANSI_C))
+        #expect(model.tool == .arrow)
+        _ = window
+    }
+}
