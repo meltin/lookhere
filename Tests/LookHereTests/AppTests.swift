@@ -298,3 +298,19 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
     #expect(view.strokes[0].width == before)
     _ = window
 }
+
+@MainActor @Test func highlightButtonOpensAndClosesItsStrip() {
+    let model = ToolbarModel()
+    model.pickHighlight()
+    #expect(model.showsHighlightOptions && model.optionsVisible)
+    model.pickHighlight()
+    #expect(!model.showsHighlightOptions && !model.optionsVisible)
+    // 描き始めて帯が隠れたあとは、1 回押せばまた出る
+    model.pickHighlight()
+    model.showsOptions = false
+    model.pickHighlight()
+    #expect(model.showsHighlightOptions && model.optionsVisible)
+    // ツールを選ぶと、ツールの帯に戻る
+    model.pick(.pen)
+    #expect(!model.showsHighlightOptions && model.optionsVisible)
+}

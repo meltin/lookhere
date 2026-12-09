@@ -121,6 +121,13 @@ final class ToolbarModel {
         (showsOptions, showsHighlightOptions) = (true, false)
     }
 
+    /// カーソル強調のボタン。輪とクリックの効果を選ぶ帯を出し入れする。
+    /// 描き始めて帯が隠れたあとは、1 回押せばまた出る
+    func pickHighlight() {
+        let opens = !(showsHighlightOptions && showsOptions)
+        (showsOptions, showsHighlightOptions) = (opens, opens)
+    }
+
     /// ツールバーのボタンから選ぶ。選択中のツールをもう一度押すと、帯を出し入れする
     func pick(_ tool: Tool) {
         if self.tool == tool, !showsHighlightOptions { showsOptions.toggle() } else { select(tool) }
@@ -228,15 +235,24 @@ struct ToolbarView: View {
             }
             separator
             if model.showsHighlightOptions {
-                let style = store.config.cursorHighlight.style
-                ToolButton(symbol: "circle.circle", label: "輪", isSelected: style == .ring, size: Self.optionSize) { store.config.cursorHighlight.style = .ring }
-                ToolButton(symbol: "circle", label: "線だけ", isSelected: style == .outline, size: Self.optionSize) { store.config.cursorHighlight.style = .outline }
-                ToolButton(symbol: "circle.fill", label: "円", isSelected: style == .disc, size: Self.optionSize) { store.config.cursorHighlight.style = .disc }
+                // カーソルに付ける形。選んでいる形をもう一度押すと、付けなくなる
+                let styles: [(Config.CursorHighlight.Style, String, String)] = [
+                    (.ring, "circle.circle", "カーソルに輪を付ける"),
+                    (.outline, "circle", "カーソルに線だけの輪を付ける"),
+                    (.disc, "circle.fill", "カーソルに円を付ける"),
+                ]
+                ForEach(styles, id: \.0) { style, symbol, label in
+                    let isOn = model.cursorHighlight && store.config.cursorHighlight.style == style
+                    ToolButton(symbol: symbol, label: label, isSelected: isOn, size: Self.optionSize) {
+                        store.config.cursorHighlight.style = style
+                        if isOn || !model.cursorHighlight { onCursorHighlight() }
+                    }
+                }
                 separator
                 // クリックした場所に出す効果。選んでいるほうをもう一度押すと、出さなくなる
                 let effects: [(Config.CursorHighlight.ClickEffect, String, String)] = [
                     (.ripple, "dot.circle.and.hand.point.up.left.fill", "クリックした場所に波紋を出す"),
-                    (.burst, "burst", "クリックした場所に、はじける線を出す"),
+                    (.burst, "rays", "クリックした場所に、はじける線を出す"),
                 ]
                 ForEach(effects, id: \.0) { effect, symbol, label in
                     let isOn = store.config.cursorHighlight.clickRipple && store.config.cursorHighlight.clickEffect == effect
@@ -296,12 +312,9 @@ struct ToolbarView: View {
                 }
                 separator
             }
-            ToolButton(symbol: "cursorarrow.rays", label: "カーソル強調", isSelected: model.cursorHighlight) {
-                onCursorHighlight()
-                // 入れたときは、帯に強調の色と形を出す。切ったら、ツールの帯に戻す
-                model.showsHighlightOptions = model.cursorHighlight
-                if model.cursorHighlight { model.showsOptions = true }
-            }
+            // カーソルの輪かクリックの効果のどちらかを出している間、点ける。出す・出さないは帯で選ぶ
+            ToolButton(symbol: "cursorarrow.rays", label: "カーソル強調とクリックの効果",
+                       isSelected: model.cursorHighlight || store.config.cursorHighlight.clickRipple) { model.pickHighlight() }
             ToolButton(symbol: Tool.capture.symbol, label: Tool.capture.label, isSelected: model.tool == .capture) { model.pick(.capture) }
             separator
             ToolButton(symbol: "arrow.uturn.backward", label: "取り消す (⌘Z)", isEnabled: model.canUndo, action: onUndo)
