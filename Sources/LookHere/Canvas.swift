@@ -21,7 +21,9 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     private var isFadeTickScheduled = false
 
     // 選択ツールで選んでいるもの（strokes の位置）
-    private(set) var selected: Int?
+    private(set) var selected: Int? {
+        didSet { if selected == nil, oldValue != nil { model.giveBackStyle() } }
+    }
     // 選んだものを動かしている間の、掴んだ点と掴む前の一覧。四隅のつまみを掴んだら、反対の角を軸に伸び縮みさせる。
     // つまみの少し外側を掴んだら、中心で回す
     private var grab: (point: CGPoint, before: [Stroke], resize: (anchor: CGPoint, corner: CGPoint)?, isRotating: Bool)?
@@ -269,14 +271,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         // 画面を触ったら、カーソル強調とクリックの効果の帯はしまう。残すと、選択ツールで選んだものの帯が出ない
         if model.extraOptions != nil { (model.showsOptions, model.extraOptions) = (false, nil) }
         // V にしていなくても、描いたものの上を押したら、選択ツールに替えて掴む
-        if grabsImplicitly, hitIndex(at: point) != nil {
-            let (config, heads, fills) = (store.config, (model.arrowStartHead, model.arrowEndHead), model.fillsShapes)
-            model.selectTemporarily { [store, model] in
-                (store.config.strokeColor, store.config.strokeWidth) = (config.strokeColor, config.strokeWidth)
-                (store.config.mosaicStyle, store.config.mosaicStrength) = (config.mosaicStyle, config.mosaicStrength)
-                ((model.arrowStartHead, model.arrowEndHead), model.fillsShapes) = (heads, fills)
-            }
-        }
+        if grabsImplicitly, hitIndex(at: point) != nil { model.selectTemporarily() }
         if model.tool == .select {
             // 選んでいるものの四隅のつまみを掴んだら大きさを変え、その少し外側を掴んだら回す
             if let index = selected, strokes.indices.contains(index), let box = handleBox(of: strokes[index]) {
@@ -514,6 +509,13 @@ final class CanvasView: NSView, NSTextFieldDelegate {
 
     /// 選んだものの色と太さを、帯に映す
     private func adoptStyle(of stroke: Stroke) {
+        // 選んだものの見た目は、次に描くものへ引き継がない。選択が外れたら、選ぶ前の設定に戻す
+        let (config, heads, fills) = (store.config, (model.arrowStartHead, model.arrowEndHead), model.fillsShapes)
+        model.keepStyle { [store, model] in
+            (store.config.strokeColor, store.config.strokeWidth) = (config.strokeColor, config.strokeWidth)
+            (store.config.mosaicStyle, store.config.mosaicStrength) = (config.mosaicStyle, config.mosaicStrength)
+            ((model.arrowStartHead, model.arrowEndHead), model.fillsShapes) = (heads, fills)
+        }
         isAdoptingStyle = true
         store.config.strokeColor = stroke.color.withAlphaComponent(1).hex
         store.config.strokeWidth = stroke.width / styleScale(stroke)

@@ -434,6 +434,17 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
         view.begin(at: CGPoint(x: 180, y: 180))
         view.end()
         #expect(model.tool == .select && view.strokes.count == 2)
+        // V で選んだときも、帯にはそのものの色が出るが、選択が外れたら、選ぶ前の設定に戻る
+        view.begin(at: CGPoint(x: 50, y: 80))
+        view.end()
+        #expect(view.selected == 0 && store.config.strokeColor != "#0000FF")
+        view.begin(at: CGPoint(x: 180, y: 180))
+        view.end()
+        #expect(view.selected == nil && store.config.strokeColor == "#0000FF")
+        view.begin(at: CGPoint(x: 50, y: 80))
+        view.end()
+        model.pick(.arrow)
+        #expect(store.config.strokeColor == "#0000FF" && view.strokes[0].color.hex != "#0000FF")
         _ = window
     }
 }

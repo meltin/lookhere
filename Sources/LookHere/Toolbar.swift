@@ -124,15 +124,27 @@ final class ToolbarModel {
     /// 描くツールのまま、描いたものの上を押して選択に入ったときの、元のツール。何もない場所を押すと、これに戻って描く
     @ObservationIgnored private(set) var returnTool: Tool?
 
-    /// 描くツールから入った選択をやめるときに、次に描く設定（色・太さなど）を、掴む前に戻す。
-    /// 掴んだものの見た目を帯に映すために設定を書き換えるので、戻さないと次に描くものがその色になる
+    /// 選択をやめたときに、次に描く設定（色・太さなど）を、選ぶ前に戻す。
+    /// 選んだものの見た目を帯に映すために設定を書き換えるので、戻さないと次に描くものがその色になる
     @ObservationIgnored private var restoreStyle: (() -> Void)?
 
+    /// 選んだものの見た目を設定に書く前に呼ぶ。続けて別のものを選んでも、最初に選ぶ前の設定を覚えておく
+    func keepStyle(_ restore: @escaping () -> Void) {
+        if restoreStyle == nil { restoreStyle = restore }
+    }
+
+    /// 選択が外れたとき、描くツールに替えたときに呼ぶ
+    func giveBackStyle() {
+        let restore = restoreStyle
+        restoreStyle = nil
+        restore?()
+    }
+
     /// 描いたものの上を押したとき。選択ツールに替えるが、元のツールを覚えておく
-    func selectTemporarily(restoreStyle: @escaping () -> Void) {
+    func selectTemporarily() {
         let from = tool
         select(.select)
-        (returnTool, self.restoreStyle) = (from, restoreStyle)
+        returnTool = from
     }
 
     /// ツールを選んで、色と太さの帯を出す
@@ -140,9 +152,8 @@ final class ToolbarModel {
         returnTool = nil
         if tool == .capture, self.tool != .capture { toolBeforeCapture = self.tool }
         self.tool = tool
-        // ツールを替えたあとに戻す。選択ツールのうちに戻すと、掴んでいたものまで元の色になる
-        if tool != .select { restoreStyle?() }
-        restoreStyle = nil
+        // ツールを替えたあとに戻す。選択ツールのうちに戻すと、選んでいたものまで元の色になる
+        if tool != .select { giveBackStyle() }
         if Tool.freehand.contains(tool) { lastFreehand = tool }
         (showsOptions, extraOptions) = (true, nil)
     }
@@ -165,7 +176,6 @@ final class ToolbarModel {
     /// 撮影だけは、もう一度押すと前のツールに戻る（撮るのをやめる）
     func pick(_ tool: Tool) {
         returnTool = nil // V を自分で押したら、描くツールには戻らない
-        if tool == .select { restoreStyle = nil } // 自分で選択ツールにしたときは、今までどおり、選んだものの見た目を引き継ぐ
         if self.tool == tool, extraOptions == nil {
             if tool == .capture { select(toolBeforeCapture) } else { showsOptions.toggle() }
         } else {
