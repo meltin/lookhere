@@ -280,6 +280,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             onClearAll: { [weak self] in self?.canvasView?.clearAll() },
             onCaptureScreen: { [weak self] in self?.capture(nil) },
             onOptionChange: { [weak self] in self?.canvasView?.applyOptionsToSelected() },
+            onWidthStep: { [weak self] in self?.canvasView?.resetScaleOfSelected() },
             onClose: { [weak self] in self?.toggleToolbar() }
         ))
         model.onToolTip = { [weak self] in self?.showToolTip($0) }

@@ -162,6 +162,7 @@ struct ToolbarView: View {
     let onCaptureScreen: () -> Void
     /// 矢印の両端や塗りつぶしを切り替えたとき。選んでいるものに反映する
     let onOptionChange: () -> Void
+    let onWidthStep: () -> Void
     let onClose: () -> Void
 
     // 影が切れないように、ガラスの外側へ取る余白。窓を置くときにもこの分を引く
@@ -299,7 +300,7 @@ struct ToolbarView: View {
             if !(model.fillsShapes && (kind == .rectangle || kind == .ellipse)) {
                 // ツールごとのボタンがあるときは、太さとの間を区切る
                 if Tool.freehand.contains(model.tool) || [.arrow, .rectangle, .ellipse].contains(kind) { separator }
-                sizeSteps(Config.strokeWidths, \.strokeWidth, label: kind == .text ? "文字の大きさ" : "太さ", isText: kind == .text)
+                sizeSteps(Config.strokeWidths, \.strokeWidth, label: kind == .text ? "文字の大きさ" : "太さ", isText: kind == .text, onPick: onWidthStep)
             }
             }
             }
@@ -311,12 +312,16 @@ struct ToolbarView: View {
     }
 
     /// 太さや大きさを 5 段階から選ぶ丸。丸の大きさが、そのまま段階の見本になる。テキストでは、大きさの違う「A」にする
-    private func sizeSteps(_ values: [Double], _ key: WritableKeyPath<Config, Double>, label: String, isText: Bool = false) -> some View {
+    private func sizeSteps(_ values: [Double], _ key: WritableKeyPath<Config, Double>, label: String, isText: Bool = false,
+                           onPick: @escaping () -> Void = {}) -> some View {
         ForEach(Array(values.enumerated()), id: \.offset) { index, value in
             let isSelected = store.config[keyPath: key] == value
             let dot = CGFloat(4 + index * 3 + max(index - 2, 0))
             let ink = isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary.opacity(0.8))
-            Button { store.config[keyPath: key] = value } label: {
+            Button {
+                store.config[keyPath: key] = value
+                onPick()
+            } label: {
                 Group {
                     if isText {
                         Text(verbatim: "A").font(.system(size: CGFloat(10 + index * 3), weight: .semibold)).foregroundStyle(ink)

@@ -483,6 +483,22 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     /// 帯で矢印の両端や塗りつぶしを切り替えたとき
     func applyOptionsToSelected() { restyleSelected(with: store.config) }
 
+    /// 帯で太さの段階を押したとき。引き伸ばしたテキストや番号を、その段階の大きさに戻す。
+    /// 今と同じ段階を押したときは設定が変わらず、restyleSelected には届かないので、ここで戻す
+    func resetScaleOfSelected() {
+        guard model.tool == .select, let index = selected, strokes.indices.contains(index), strokes[index].scale != 1 else { return }
+        if !isRestyling {
+            (undoStack, redoStack, isRestyling) = (undoStack + [strokes], [], true)
+        }
+        strokes = strokes.enumerated().map { offset, stroke in
+            guard offset == index else { return stroke }
+            var next = stroke
+            next.scale = 1
+            return next
+        }
+        redraw()
+    }
+
     private func restyleSelected(with config: Config) {
         // 選択ツールのときだけ。ほかのツールで帯を触っても、前に選んだものは変えない
         guard !isAdoptingStyle, model.tool == .select, let index = selected, strokes.indices.contains(index) else { return }

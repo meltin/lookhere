@@ -299,10 +299,17 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
     #expect(large > 5)
     store.config.strokeColor = "#34C759"
     #expect(view.strokes[0].scale == large && view.strokes[0].color.hex == "#34C759")
-    // 段階を選び直すと、引き伸ばした分は戻って、その段階の大きさにそろう
+    // 今と同じ段階を押しても、引き伸ばした分は戻る
+    view.resetScaleOfSelected()
+    #expect(view.strokes[0].scale == 1 && view.strokes[0].width == before)
+    view.undo() // 色と大きさは、続けて変えたので 1 回で戻る
+    #expect(view.strokes[0].scale == large && view.strokes[0].color.hex != "#34C759")
+    // 別の段階を選ぶと、引き伸ばした分は戻って、その段階の大きさにそろう
+    view.begin(at: view.strokes[0].points[0])
+    view.end()
     store.config.strokeWidth = 10
     #expect(view.strokes[0].scale == 1 && view.strokes[0].width == 10)
-    view.undo() // 色と段階は、続けて変えたので 1 回で戻る
+    view.undo()
     #expect(view.strokes[0].scale == large && view.strokes[0].width == before)
     view.undo()
     view.undo()
