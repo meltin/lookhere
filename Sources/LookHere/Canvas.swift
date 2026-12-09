@@ -91,7 +91,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             return model.capturesWindow ? Self.cameraCursor : .crosshair
         default:
             // 描くツールのままでも、描いたものの上では掴める
-            if hitIndex(at: point) != nil { return .openHand }
+            if grabsImplicitly, hitIndex(at: point) != nil { return .openHand }
             return model.tool == .text ? .iBeam : .crosshair
         }
     }
@@ -269,7 +269,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         // 画面を触ったら、カーソル強調とクリックの効果の帯はしまう。残すと、選択ツールで選んだものの帯が出ない
         if model.extraOptions != nil { (model.showsOptions, model.extraOptions) = (false, nil) }
         // V にしていなくても、描いたものの上を押したら、選択ツールに替えて掴む
-        if model.tool != .select, model.tool != .capture, hitIndex(at: point) != nil { model.selectTemporarily() }
+        if grabsImplicitly, hitIndex(at: point) != nil { model.selectTemporarily() }
         if model.tool == .select {
             // 選んでいるものの四隅のつまみを掴んだら大きさを変え、その少し外側を掴んだら回す
             if let index = selected, strokes.indices.contains(index), let box = handleBox(of: strokes[index]) {
@@ -397,6 +397,12 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     }
 
     // MARK: 選択
+
+    /// 描くツールのまま、描いたものの上を押して掴めるか。ペンの仲間は掴まない。
+    /// 線の上から描き足すこと（二重線、囲み直し）が多く、掴むと描けなくなるため
+    private var grabsImplicitly: Bool {
+        model.tool != .select && model.tool != .capture && !Tool.freehand.contains(model.tool)
+    }
 
     /// 手前に描いたものから見て、その点にある最初のもの。
     /// 描くツールのまま掴むとき（選択ツールを自分で選んでいないとき）は、上に描き足すことの多いもの
