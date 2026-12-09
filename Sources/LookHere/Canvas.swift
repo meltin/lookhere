@@ -22,8 +22,9 @@ final class CanvasView: NSView, NSTextFieldDelegate {
 
     // 選択ツールで選んでいるもの（strokes の位置）
     private(set) var selected: Int?
-    // 選んだものを動かしている間の、掴んだ点と掴む前の一覧。四隅のつまみを掴んだら、反対の角を軸に伸び縮みさせる
-    private var grab: (point: CGPoint, before: [Stroke], resize: (anchor: CGPoint, corner: CGPoint)?)?
+    // 選んだものを動かしている間の、掴んだ点と掴む前の一覧。四隅のつまみを掴んだら、反対の角を軸に伸び縮みさせる。
+    // 上のつまみを掴んだら、中心で回す
+    private var grab: (point: CGPoint, before: [Stroke], resize: (anchor: CGPoint, corner: CGPoint)?, isRotating: Bool)?
     /// ウィンドウを撮るとき、マウスの下の窓に出す枠
     var hoverRect: NSRect? { didSet { if hoverRect != oldValue { ink.needsDisplay = true } } }
     /// 範囲を撮るときの照準。マウスの位置（画面の端から端までの線を引く）と、その周りを拡大した画像
@@ -74,10 +75,15 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         case .text:
             return .iBeam
         case .select:
-            if let grab { return grab.resize.map { resizeCursor(corner: $0.corner, anchor: $0.anchor) } ?? .closedHand }
-            if let index = selected, strokes.indices.contains(index), let box = handleBox(of: strokes[index]),
-               let corner = corners(of: box).first(where: { hypot($0.x - point.x, $0.y - point.y) <= 10 }) {
-                return resizeCursor(corner: corner, anchor: CGPoint(x: box.minX + box.maxX - corner.x, y: box.minY + box.maxY - corner.y))
+            if let grab {
+                return grab.isRotating ? Self.rotateCursor : grab.resize.map { resizeCursor(corner: $0.corner, anchor: $0.anchor) } ?? .closedHand
+            }
+            if let index = selected, strokes.indices.contains(index), let box = handleBox(of: strokes[index]) {
+                let local = local(point, in: strokes[index])
+                if isNear(rotateKnob(of: box), local) { return Self.rotateCursor }
+                if let corner = corners(of: box).first(where: { isNear($0, local) }) {
+                    return resizeCursor(corner: corner, anchor: CGPoint(x: box.minX + box.maxX - corner.x, y: box.minY + box.maxY - corner.y))
+                }
             }
             return strokes.contains { hit($0, at: point) } ? .openHand : .arrow
         case .capture where model.capturesWindow:
@@ -87,10 +93,15 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         }
     }
 
-    /// ウィンドウを撮るときのカーソル。白いカメラに影を付けて、明るい画面でも見えるようにする
-    private static let cameraCursor: NSCursor = {
+    /// ウィンドウを撮るときのカーソル
+    private static let cameraCursor = symbolCursor("camera.fill")
+    /// 回すつまみの上のカーソル
+    private static let rotateCursor = symbolCursor("arrow.clockwise")
+
+    /// 白い記号に影を付けて、明るい画面でも見えるようにしたカーソル
+    private static func symbolCursor(_ name: String) -> NSCursor {
         let configuration = NSImage.SymbolConfiguration(pointSize: 18, weight: .semibold).applying(.init(paletteColors: [.white]))
-        guard let symbol = NSImage(systemSymbolName: "camera.fill", accessibilityDescription: nil)?.withSymbolConfiguration(configuration) else { return .arrow }
+        guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(configuration) else { return .arrow }
         let size = NSSize(width: symbol.size.width + 6, height: symbol.size.height + 6)
         let image = NSImage(size: size, flipped: false) { _ in
             let shadow = NSShadow()
@@ -100,7 +111,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             return true
         }
         return NSCursor(image: image, hotSpot: NSPoint(x: size.width / 2, y: size.height / 2))
-    }()
+    }
 
     private func resizeCursor(corner: CGPoint, anchor: CGPoint) -> NSCursor {
         let (isLeft, isTop) = (corner.x < anchor.x, corner.y > anchor.y)
@@ -208,16 +219,22 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         // 画面を触ったら、カーソル強調とクリックの効果の帯はしまう。残すと、選択ツールで選んだものの帯が出ない
         if model.extraOptions != nil { (model.showsOptions, model.extraOptions) = (false, nil) }
         if model.tool == .select {
-            // 選んでいるものの四隅のつまみを掴んだら、大きさを変える
-            if let index = selected, strokes.indices.contains(index), let box = handleBox(of: strokes[index]),
-               let corner = corners(of: box).first(where: { hypot($0.x - point.x, $0.y - point.y) <= 10 }) {
-                let anchor = CGPoint(x: box.minX + box.maxX - corner.x, y: box.minY + box.maxY - corner.y)
-                grab = (point: point, before: strokes, resize: (anchor: anchor, corner: corner))
-                return
+            // 選んでいるものの上のつまみを掴んだら回し、四隅のつまみを掴んだら大きさを変える
+            if let index = selected, strokes.indices.contains(index), let box = handleBox(of: strokes[index]) {
+                let local = local(point, in: strokes[index])
+                if isNear(rotateKnob(of: box), local) {
+                    grab = (point: point, before: strokes, resize: nil, isRotating: true)
+                    return
+                }
+                if let corner = corners(of: box).first(where: { isNear($0, local) }) {
+                    let anchor = CGPoint(x: box.minX + box.maxX - corner.x, y: box.minY + box.maxY - corner.y)
+                    grab = (point: point, before: strokes, resize: (anchor: anchor, corner: corner), isRotating: false)
+                    return
+                }
             }
             // 手前に描いたものから当たりを見る
             selected = strokes.indices.reversed().first { hit(strokes[$0], at: point) }
-            if selected == nil { grab = nil } else { grab = (point: point, before: strokes, resize: nil) }
+            if selected == nil { grab = nil } else { grab = (point: point, before: strokes, resize: nil, isRotating: false) }
             if let index = selected { adoptStyle(of: strokes[index]) }
             redraw()
             return
@@ -247,15 +264,29 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     /// `constrained` は Shift を押している間。線はまっすぐに、図形は縦横の長さを揃える
     func drag(to point: CGPoint, constrained: Bool = false) {
         if let grab, let index = selected, grab.before.indices.contains(index) {
-            var moved = grab.before[index]
-            if let resize = grab.resize, [.text, .counter].contains(moved.tool) {
-                moved = rescaled(moved, anchor: resize.anchor, corner: resize.corner, to: point)
+            let before = grab.before[index]
+            var moved = before
+            if grab.isRotating {
+                // 中心から見た、掴んだ点からの角度の差だけ回す。Shift を押している間は 15 度刻み
+                let center = pivot(of: before)
+                let angle = before.rotation + atan2(point.y - center.y, point.x - center.x) - atan2(grab.point.y - center.y, grab.point.x - center.x)
+                let step = CGFloat.pi / 12
+                moved.rotation = constrained ? (angle / step).rounded() * step : angle
             } else if let resize = grab.resize {
                 let (anchor, corner) = (resize.anchor, resize.corner)
-                // 反対の角を軸に、つまみの動きに合わせて伸び縮みさせる（幅や高さのない線は、その向きには伸ばさない）
-                let sx = corner.x == anchor.x ? 1 : (point.x - anchor.x) / (corner.x - anchor.x)
-                let sy = corner.y == anchor.y ? 1 : (point.y - anchor.y) / (corner.y - anchor.y)
-                moved.points = moved.points.map { CGPoint(x: anchor.x + ($0.x - anchor.x) * sx, y: anchor.y + ($0.y - anchor.y) * sy) }
+                // つまみと角は、回す前の向きで持っている。マウスの位置もそこへ戻して比べる
+                let point = local(point, in: before)
+                if [.text, .counter].contains(moved.tool) {
+                    moved = rescaled(moved, anchor: anchor, corner: corner, to: point)
+                } else {
+                    // 反対の角を軸に、つまみの動きに合わせて伸び縮みさせる（幅や高さのない線は、その向きには伸ばさない）
+                    let sx = corner.x == anchor.x ? 1 : (point.x - anchor.x) / (corner.x - anchor.x)
+                    let sy = corner.y == anchor.y ? 1 : (point.y - anchor.y) / (corner.y - anchor.y)
+                    moved.points = moved.points.map { CGPoint(x: anchor.x + ($0.x - anchor.x) * sx, y: anchor.y + ($0.y - anchor.y) * sy) }
+                }
+                // 回してあるものは、大きさが変わると中心が動き、反対の角が画面の上でずれる。ずれた分だけ戻す
+                let (was, now) = (anchor.applying(turn(of: before)), anchor.applying(turn(of: moved)))
+                moved.points = moved.points.map { CGPoint(x: $0.x + was.x - now.x, y: $0.y + was.y - now.y) }
             } else {
                 // 選んだものを、掴んだ点からの差だけ動かす
                 let dx = point.x - grab.point.x, dy = point.y - grab.point.y
@@ -278,7 +309,8 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         if let grab {
             // 動かしていたら、動かす前を取り消しの履歴に積む
             if let index = selected, grab.before.indices.contains(index),
-               grab.before[index].points != strokes[index].points || grab.before[index].width != strokes[index].width {
+               grab.before[index].points != strokes[index].points || grab.before[index].width != strokes[index].width
+                || grab.before[index].rotation != strokes[index].rotation {
                 undoStack = undoStack + [grab.before]
                 redoStack = []
                 adoptStyle(of: strokes[index]) // つまみで変えた大きさを、帯の太さに映す
@@ -312,7 +344,8 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     // MARK: 選択
 
     private func hit(_ stroke: Stroke, at point: CGPoint) -> Bool {
-        switch stroke.tool {
+        let point = local(point, in: stroke)
+        return switch stroke.tool {
         case .pen, .highlighter, .fading, .arrow:
             distance(from: point, toPolyline: stroke.points) <= max(stroke.width / 2, 8)
         default:
@@ -358,6 +391,27 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         next.points = [stroke.tool == .text ? origin : CGPoint(x: origin.x + size.width / 2, y: origin.y + size.height / 2)]
         return next
     }
+
+    /// 回す中心。つまみを置く四角（なければ囲む四角）の真ん中
+    private func pivot(of stroke: Stroke) -> CGPoint {
+        let box = handleBox(of: stroke) ?? frame(of: stroke)
+        return CGPoint(x: box.midX, y: box.midY)
+    }
+
+    /// 回す前の向きの座標を、画面の上の座標にする変換
+    private func turn(of stroke: Stroke) -> CGAffineTransform {
+        guard stroke.rotation != 0 else { return .identity }
+        let center = pivot(of: stroke)
+        return CGAffineTransform(translationX: center.x, y: center.y).rotated(by: stroke.rotation).translatedBy(x: -center.x, y: -center.y)
+    }
+
+    /// 画面の上の点を、回す前の向きの座標に戻す。当たり判定とつまみは、こちらの座標で見る
+    private func local(_ point: CGPoint, in stroke: Stroke) -> CGPoint { point.applying(turn(of: stroke).inverted()) }
+
+    /// 回すつまみの場所。枠の上の辺の真ん中から、少し離す
+    private func rotateKnob(of box: NSRect) -> CGPoint { CGPoint(x: box.midX, y: box.maxY + 26) }
+
+    private func isNear(_ knob: CGPoint, _ point: CGPoint) -> Bool { hypot(knob.x - point.x, knob.y - point.y) <= 10 }
 
     private func corners(of box: NSRect) -> [CGPoint] {
         [CGPoint(x: box.minX, y: box.minY), CGPoint(x: box.maxX, y: box.minY), CGPoint(x: box.minX, y: box.maxY), CGPoint(x: box.maxX, y: box.maxY)]
@@ -494,16 +548,28 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         // ぼかしは画面の中身の代わりなので、いちばん下に描く。スポットライトの外にあれば、ほかの場所と同じように暗くなる
         all.filter { $0.tool == .mosaic }.forEach { draw($0, now: now) }
         // スポットライトがあれば、その四角の外を暗くする。ほかの線はその上に描く
-        let spots = all.filter { $0.tool == .spotlight }.compactMap(rect(of:))
+        let spots = all.filter { $0.tool == .spotlight }.compactMap { stroke in
+            rect(of: stroke).map { rect in
+                let hole = NSBezierPath(roundedRect: rect, xRadius: Self.cornerRadius, yRadius: Self.cornerRadius)
+                let turn = turn(of: stroke)
+                hole.transform(using: AffineTransform(m11: turn.a, m12: turn.b, m21: turn.c, m22: turn.d, tX: turn.tx, tY: turn.ty))
+                return hole
+            }
+        }
         if !spots.isEmpty {
             let dim = NSBezierPath(rect: bounds)
-            spots.forEach { dim.append(NSBezierPath(roundedRect: $0, xRadius: Self.cornerRadius, yRadius: Self.cornerRadius)) }
+            spots.forEach { dim.append($0) }
             dim.windingRule = .evenOdd
             NSColor(white: 0, alpha: 0.55).setFill()
             dim.fill()
         }
         all.filter { $0.tool != .mosaic }.forEach { draw($0, now: now) }
         if let index = selected, strokes.indices.contains(index) {
+            // 枠とつまみは、選んだものと一緒に回す
+            let context = NSGraphicsContext.current?.cgContext
+            context?.saveGState()
+            defer { context?.restoreGState() }
+            context?.concatenate(turn(of: strokes[index]))
             // 枠は、つまみのある四隅を通る実線。つまみのないもの（テキスト・番号）は、少し外側を囲む
             let box = handleBox(of: strokes[index])
             // つまみのないもの（点 1 つだけの線）は、少し外側を囲む
@@ -514,7 +580,15 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             // 大きさを変えるつまみ。白い丸に、枠と同じ色の縁
             let shadow = NSShadow()
             (shadow.shadowColor, shadow.shadowBlurRadius, shadow.shadowOffset) = (NSColor.black.withAlphaComponent(0.3), 2, NSSize(width: 0, height: -0.5))
-            (box.map(corners(of:)) ?? []).forEach { corner in
+            if let box {
+                // 回すつまみへ伸びる線
+                let stem = NSBezierPath()
+                stem.move(to: CGPoint(x: box.midX, y: box.maxY))
+                stem.line(to: rotateKnob(of: box))
+                stem.lineWidth = 2
+                stem.stroke()
+            }
+            (box.map { corners(of: $0) + [rotateKnob(of: $0)] } ?? []).forEach { corner in
                 let knob = NSBezierPath(ovalIn: NSRect(x: corner.x - 7, y: corner.y - 7, width: 14, height: 14))
                 NSGraphicsContext.saveGraphicsState()
                 shadow.set()
@@ -587,6 +661,12 @@ final class CanvasView: NSView, NSTextFieldDelegate {
 
     private func draw(_ stroke: Stroke, now: Date) {
         guard let first = stroke.points.first, let last = stroke.points.last else { return }
+        // 選択ツールで回した分だけ、回して描く
+        let turn = turn(of: stroke)
+        let turned = NSGraphicsContext.current?.cgContext
+        turned?.saveGState()
+        defer { turned?.restoreGState() }
+        turned?.concatenate(turn)
         stroke.color.withAlphaComponent(stroke.color.alphaComponent * opacity(of: stroke, now: now)).set()
         let path = NSBezierPath()
         path.lineWidth = stroke.width
@@ -649,6 +729,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             guard let rect = rect(of: stroke), let context = NSGraphicsContext.current?.cgContext else { return }
             context.saveGState()
             NSBezierPath(roundedRect: rect, xRadius: Self.cornerRadius, yRadius: Self.cornerRadius).addClip()
+            context.concatenate(turn.inverted()) // 回すのは切り抜く形だけ。下の画面の画像は回さない
             // 強さを変えた直後は、その強さの画像がまだない。届くまで、ほかの強さの画像で隠す
             if let backdrop = backdrops[stroke.mosaic] ?? backdrops.values.first {
                 context.draw(backdrop, in: bounds)

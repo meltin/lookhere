@@ -338,3 +338,39 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
     model.pick(.capture)
     #expect(model.tool == .arrow && model.showsOptions)
 }
+
+@MainActor @Test func draggingTheTopKnobRotatesTheSelection() async throws {
+    try await withTemporaryStore { store in
+        let model = ToolbarModel()
+        let (view, window) = makeCanvas(store: store, model: model)
+        // 横長の塗りつぶした四角（横 40〜160、縦 90〜110）
+        model.select(.rectangle)
+        model.fillsShapes = true
+        view.begin(at: CGPoint(x: 40, y: 90))
+        view.drag(to: CGPoint(x: 160, y: 110))
+        view.end()
+        model.select(.select)
+        view.begin(at: CGPoint(x: 100, y: 100))
+        view.end()
+        // 上のつまみ（枠の上 26pt）を、中心の右へ回す。4 分の 1 回転して縦長になる
+        view.begin(at: CGPoint(x: 100, y: 136))
+        view.drag(to: CGPoint(x: 136, y: 100))
+        view.end()
+        func alpha(of bitmap: NSBitmapImageRep, x: Int, y: Int) throws -> CGFloat {
+            try #require(bitmap.colorAt(x: bitmap.pixelsWide * x / 200, y: bitmap.pixelsHigh * y / 200)).alphaComponent
+        }
+        let turned = try render(view)
+        #expect(try alpha(of: turned, x: 100, y: 50) > 0.9)
+        #expect(try alpha(of: turned, x: 150, y: 100) < 0.1)
+        // 回したあとも、見えている場所で選べる。元の場所では選べない
+        view.begin(at: CGPoint(x: 150, y: 100))
+        view.end()
+        #expect(model.selectedKind == nil)
+        view.begin(at: CGPoint(x: 100, y: 150))
+        view.end()
+        #expect(model.selectedKind == .rectangle)
+        view.undo()
+        #expect(try alpha(of: try render(view), x: 150, y: 100) > 0.9)
+        _ = window
+    }
+}
