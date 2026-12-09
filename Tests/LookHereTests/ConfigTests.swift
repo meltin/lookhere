@@ -10,6 +10,9 @@ import Testing
     #expect(config.cursorHighlight.enabled == Config().cursorHighlight.enabled)
     #expect(config.cursorHighlight.style == .ring && !config.cursorHighlight.clickRipple && config.cursorHighlight.clickEffect == .ripple)
     #expect(config.strokeColor == Config().strokeColor)
+    // 効果の色がない設定では、カーソル強調の色を引き継ぐ
+    let old = try JSONDecoder().decode(Config.self, from: Data(##"{"cursorHighlight":{"color":"#FF0000"}}"##.utf8))
+    #expect(old.cursorHighlight.clickColor == "#FF0000")
 }
 
 @Test func configRoundTripsThroughJSON() throws {
@@ -22,6 +25,7 @@ import Testing
     config.mosaicStrength = 12
     config.cursorHighlight.clickRipple = true
     config.cursorHighlight.clickEffect = .burst
+    config.cursorHighlight.clickColor = "#00FF00"
     #expect(try JSONDecoder().decode(Config.self, from: JSONEncoder().encode(config)) == config)
 }
 

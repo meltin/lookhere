@@ -95,8 +95,9 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.segmented)
                 .disabled(!store.config.cursorHighlight.clickRipple)
+                ColorPicker("色", selection: color(\.cursorHighlight.clickColor), supportsOpacity: false)
             } footer: {
-                Text("カーソル強調を出していなくても働きます。色と大きさは、カーソル強調と同じです。")
+                Text("カーソル強調を出していなくても働きます。大きさは、カーソル強調と同じです。")
             }
         case .about:
             Section {

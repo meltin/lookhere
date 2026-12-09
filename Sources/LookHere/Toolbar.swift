@@ -90,11 +90,12 @@ final class ToolbarModel {
     @ObservationIgnored var onToolTip: (String?) -> Void = { _ in }
     /// 色と太さの帯を出しているか。ツールを選ぶと出て、描き始めると消える
     var showsOptions = false
-    /// 帯に、ツールの代わりにカーソル強調の色と形を出しているか
-    var showsHighlightOptions = false
+    /// 帯に、ツールの代わりに出しているもの（カーソル強調か、クリックの効果の、色と種類）
+    enum ExtraOptions { case highlight, click }
+    var extraOptions: ExtraOptions?
     /// 帯が実際に見えているか。選択ツールでは、何かを選んでいる間だけ出す（選んだものに合う中身になる）
     var optionsVisible: Bool {
-        if showsHighlightOptions { return showsOptions }
+        if extraOptions != nil { return showsOptions }
         // スポットライトには、変えられるものがない
         guard let kind = tool == .select ? selectedKind : tool, kind != .spotlight else { return false }
         return tool == .select || showsOptions
@@ -118,19 +119,18 @@ final class ToolbarModel {
     func select(_ tool: Tool) {
         self.tool = tool
         if Tool.freehand.contains(tool) { lastFreehand = tool }
-        (showsOptions, showsHighlightOptions) = (true, false)
+        (showsOptions, extraOptions) = (true, nil)
     }
 
-    /// カーソル強調のボタン。輪とクリックの効果を選ぶ帯を出し入れする。
-    /// 描き始めて帯が隠れたあとは、1 回押せばまた出る
-    func pickHighlight() {
-        let opens = !(showsHighlightOptions && showsOptions)
-        (showsOptions, showsHighlightOptions) = (opens, opens)
+    /// カーソル強調かクリックの効果を、ボタンで入れた・切ったあとに呼ぶ。
+    /// 入れたときは帯にその色と種類を出し、切ったらツールの帯に戻す
+    func showExtraOptions(_ kind: ExtraOptions, isOn: Bool) {
+        if isOn { (showsOptions, extraOptions) = (true, kind) } else if extraOptions == kind { extraOptions = nil }
     }
 
     /// ツールバーのボタンから選ぶ。選択中のツールをもう一度押すと、帯を出し入れする
     func pick(_ tool: Tool) {
-        if self.tool == tool, !showsHighlightOptions { showsOptions.toggle() } else { select(tool) }
+        if self.tool == tool, extraOptions == nil { showsOptions.toggle() } else { select(tool) }
     }
 }
 
@@ -190,10 +190,15 @@ struct ToolbarView: View {
         // bar の並びと同じ順。nil は区切り線（1.5 + 余白 4×2）か、ツールではないボタン
         let slots: [(Tool?, CGFloat)] = [(.select, Self.barSize), (nil, 9.5), (.pen, Self.barSize), (nil, 9.5)]
             + Tool.groups.flatMap { $0.map { (Optional($0), Self.barSize) } + [(nil, 9.5)] }
-            + [(nil, Self.barSize), (.capture, Self.barSize), (nil, 9.5), (nil, Self.barSize), (nil, Self.barSize), (nil, Self.barSize), (nil, 9.5), (nil, Self.barSize)]
-        let target: Tool = model.showsHighlightOptions ? .capture : Tool.freehand.contains(model.tool) ? .pen : model.tool
-        // カーソル強調のボタンは、撮影の 1 つ手前
-        let index = (slots.firstIndex { $0.0 == target } ?? 0) - (model.showsHighlightOptions ? 1 : 0)
+            + [(nil, Self.barSize), (nil, Self.barSize), (.capture, Self.barSize), (nil, 9.5), (nil, Self.barSize), (nil, Self.barSize), (nil, Self.barSize), (nil, 9.5), (nil, Self.barSize)]
+        let target: Tool = model.extraOptions != nil ? .capture : Tool.freehand.contains(model.tool) ? .pen : model.tool
+        // カーソル強調のボタンは撮影の 2 つ手前、クリックの効果は 1 つ手前
+        let back = switch model.extraOptions {
+        case .highlight: 2
+        case .click: 1
+        case nil: 0
+        }
+        let index = (slots.firstIndex { $0.0 == target } ?? 0) - back
         // 帯の最初のボタンの中心を、選んだボタンの中心に合わせる（余白 7 − 6、ボタンの差の半分 1）
         let start = 7 + slots.prefix(index).reduce(0) { $0 + $1.1 + 4 } - 6 + (Self.barSize - Self.optionSize) / 2
         return (start, 14 + slots.reduce(0) { $0 + $1.1 } + CGFloat(slots.count - 1) * 4)
@@ -201,17 +206,20 @@ struct ToolbarView: View {
 
     private var options: some View {
         let isHighlighter = model.tool == .highlighter
-        let key: WritableKeyPath<Config, String> = model.showsHighlightOptions ? \.cursorHighlight.color
-            : isHighlighter ? \.highlighterColor : \.strokeColor
+        let key: WritableKeyPath<Config, String> = switch model.extraOptions {
+        case .highlight: \.cursorHighlight.color
+        case .click: \.cursorHighlight.clickColor
+        case nil: isHighlighter ? \.highlighterColor : \.strokeColor
+        }
         let layout = isVertical ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
         // 選択ツールのときは、選んでいるものの種類に合わせたボタンを出す
         let kind = model.tool == .select ? model.selectedKind : model.tool
         return layout {
-            if model.tool == .capture, !model.showsHighlightOptions {
+            if model.tool == .capture, model.extraOptions == nil {
                 ToolButton(symbol: "rectangle.dashed", label: "ドラッグした範囲を撮る", isSelected: !model.capturesWindow, size: Self.optionSize) { model.capturesWindow = false }
                 ToolButton(symbol: "macwindow", label: "クリックしたウィンドウを撮る", isSelected: model.capturesWindow, size: Self.optionSize) { model.capturesWindow = true }
                 ToolButton(symbol: "display", label: "画面全体を撮る", size: Self.optionSize, action: onCaptureScreen)
-            } else if kind == .mosaic, !model.showsHighlightOptions {
+            } else if kind == .mosaic, model.extraOptions == nil {
                 // ぼかしに色はない。見た目と強さだけを選ぶ
                 let style = store.config.mosaicStyle
                 ToolButton(symbol: "drop", label: "ぼかし", isSelected: style == .blur, size: Self.optionSize) { store.config.mosaicStyle = .blur }
@@ -234,32 +242,15 @@ struct ToolbarView: View {
                 .accessibilityLabel("色 \(hex)")
             }
             separator
-            if model.showsHighlightOptions {
-                // カーソルに付ける形。選んでいる形をもう一度押すと、付けなくなる
-                let styles: [(Config.CursorHighlight.Style, String, String)] = [
-                    (.ring, "circle.circle", "カーソルに輪を付ける"),
-                    (.outline, "circle", "カーソルに線だけの輪を付ける"),
-                    (.disc, "circle.fill", "カーソルに円を付ける"),
-                ]
-                ForEach(styles, id: \.0) { style, symbol, label in
-                    let isOn = model.cursorHighlight && store.config.cursorHighlight.style == style
-                    ToolButton(symbol: symbol, label: label, isSelected: isOn, size: Self.optionSize) {
-                        store.config.cursorHighlight.style = style
-                        if isOn || !model.cursorHighlight { onCursorHighlight() }
-                    }
-                }
-                separator
-                // クリックした場所に出す効果。選んでいるほうをもう一度押すと、出さなくなる
-                let effects: [(Config.CursorHighlight.ClickEffect, String, String)] = [
-                    (.ripple, "dot.circle.and.hand.point.up.left.fill", "クリックした場所に波紋を出す"),
-                    (.burst, "sparkles", "クリックした場所に、はじける線を出す"),
-                ]
-                ForEach(effects, id: \.0) { effect, symbol, label in
-                    let isOn = store.config.cursorHighlight.clickRipple && store.config.cursorHighlight.clickEffect == effect
-                    ToolButton(symbol: symbol, label: label, isSelected: isOn, size: Self.optionSize) {
-                        (store.config.cursorHighlight.clickRipple, store.config.cursorHighlight.clickEffect) = (!isOn, effect)
-                    }
-                }
+            if model.extraOptions == .highlight {
+                let style = store.config.cursorHighlight.style
+                ToolButton(symbol: "circle.circle", label: "輪", isSelected: style == .ring, size: Self.optionSize) { store.config.cursorHighlight.style = .ring }
+                ToolButton(symbol: "circle", label: "線だけ", isSelected: style == .outline, size: Self.optionSize) { store.config.cursorHighlight.style = .outline }
+                ToolButton(symbol: "circle.fill", label: "円", isSelected: style == .disc, size: Self.optionSize) { store.config.cursorHighlight.style = .disc }
+            } else if model.extraOptions == .click {
+                let effect = store.config.cursorHighlight.clickEffect
+                ToolButton(symbol: "dot.circle.and.hand.point.up.left.fill", label: "波紋", isSelected: effect == .ripple, size: Self.optionSize) { store.config.cursorHighlight.clickEffect = .ripple }
+                ToolButton(symbol: "sparkles", label: "はじける線", isSelected: effect == .burst, size: Self.optionSize) { store.config.cursorHighlight.clickEffect = .burst }
             } else {
             if Tool.freehand.contains(model.tool) {
                 ForEach(Tool.freehand) { kind in
@@ -312,9 +303,15 @@ struct ToolbarView: View {
                 }
                 separator
             }
-            // カーソルの輪かクリックの効果のどちらかを出している間、点ける。出す・出さないは帯で選ぶ
-            ToolButton(symbol: "cursorarrow.rays", label: "カーソル強調とクリックの効果",
-                       isSelected: model.cursorHighlight || store.config.cursorHighlight.clickRipple) { model.pickHighlight() }
+            // どちらも、押すたびに入れる・切る。入れたときは、帯にその色と種類を出す
+            ToolButton(symbol: "cursorarrow.rays", label: "カーソル強調", isSelected: model.cursorHighlight) {
+                onCursorHighlight()
+                model.showExtraOptions(.highlight, isOn: model.cursorHighlight)
+            }
+            ToolButton(symbol: "cursorarrow.click.2", label: "クリックの効果", isSelected: store.config.cursorHighlight.clickRipple) {
+                store.config.cursorHighlight.clickRipple.toggle()
+                model.showExtraOptions(.click, isOn: store.config.cursorHighlight.clickRipple)
+            }
             ToolButton(symbol: Tool.capture.symbol, label: Tool.capture.label, isSelected: model.tool == .capture) { model.pick(.capture) }
             separator
             ToolButton(symbol: "arrow.uturn.backward", label: "取り消す (⌘Z)", isEnabled: model.canUndo, action: onUndo)

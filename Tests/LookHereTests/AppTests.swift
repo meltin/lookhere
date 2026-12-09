@@ -131,9 +131,9 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
         #expect(!model.showsOptions)
         // 画面を触ると、カーソル強調の帯はしまわれる（選択ツールでも）
         model.select(.select)
-        model.pickHighlight()
+        model.showExtraOptions(.highlight, isOn: true)
         view.begin(at: CGPoint(x: 20, y: 20))
-        #expect(!model.showsHighlightOptions && !model.optionsVisible)
+        #expect(model.extraOptions == nil && !model.optionsVisible)
         _ = window
     }
 }
@@ -304,18 +304,16 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
     _ = window
 }
 
-@MainActor @Test func highlightButtonOpensAndClosesItsStrip() {
+@MainActor @Test func turningAnExtraOnShowsItsStripAndOffReturnsToTheTool() {
     let model = ToolbarModel()
-    model.pickHighlight()
-    #expect(model.showsHighlightOptions && model.optionsVisible)
-    model.pickHighlight()
-    #expect(!model.showsHighlightOptions && !model.optionsVisible)
-    // 描き始めて帯が隠れたあとは、1 回押せばまた出る
-    model.pickHighlight()
-    model.showsOptions = false
-    model.pickHighlight()
-    #expect(model.showsHighlightOptions && model.optionsVisible)
-    // ツールを選ぶと、ツールの帯に戻る
-    model.pick(.pen)
-    #expect(!model.showsHighlightOptions && model.optionsVisible)
+    model.pick(.arrow)
+    model.showExtraOptions(.highlight, isOn: true)
+    #expect(model.extraOptions == .highlight && model.optionsVisible)
+    model.showExtraOptions(.click, isOn: true)
+    #expect(model.extraOptions == .click)
+    // 帯に出していないほうを切っても、帯は変わらない
+    model.showExtraOptions(.highlight, isOn: false)
+    #expect(model.extraOptions == .click)
+    model.showExtraOptions(.click, isOn: false)
+    #expect(model.extraOptions == nil && model.optionsVisible)
 }

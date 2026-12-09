@@ -27,6 +27,7 @@ struct Config: Codable, Equatable {
         /// クリックした場所に効果を出す。カーソル強調を出していなくても働く
         var clickRipple = false
         var clickEffect = ClickEffect.ripple
+        var clickColor = "#FFCC00"
 
         /// 輪（縁と薄い塗り）、線（縁だけ）、円（塗りだけ）
         enum Style: String, Codable, CaseIterable {
@@ -49,6 +50,8 @@ struct Config: Codable, Equatable {
             style = try values.decodeIfPresent(Style.self, forKey: .style) ?? defaults.style
             clickRipple = try values.decodeIfPresent(Bool.self, forKey: .clickRipple) ?? defaults.clickRipple
             clickEffect = try values.decodeIfPresent(ClickEffect.self, forKey: .clickEffect) ?? defaults.clickEffect
+            // 色を分ける前の設定では、効果もカーソル強調の色だった
+            clickColor = try values.decodeIfPresent(String.self, forKey: .clickColor) ?? color
         }
     }
 

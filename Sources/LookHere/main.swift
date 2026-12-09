@@ -119,7 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 wave.lineWidth = isBurst ? size * 0.05 : 3
                 wave.lineCap = .round
                 wave.path = isBurst ? clickBurstPath(radius: size * 0.7) : CGPath(ellipseIn: wave.frame.insetBy(dx: 1.5, dy: 1.5), transform: nil)
-                wave.strokeColor = color.cgColor
+                wave.strokeColor = (NSColor(hex: config.cursorHighlight.clickColor) ?? color).cgColor
                 wave.fillColor = nil
                 wave.opacity = 0
             }
