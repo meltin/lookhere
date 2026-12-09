@@ -205,6 +205,8 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     func begin(at point: CGPoint) {
         finishText()
         isRestyling = false
+        // 画面を触ったら、カーソル強調の帯はしまう。残すと、選択ツールで選んだものの帯が出ない
+        if model.showsHighlightOptions { (model.showsOptions, model.showsHighlightOptions) = (false, false) }
         if model.tool == .select {
             // 選んでいるものの四隅のつまみを掴んだら、大きさを変える
             if let index = selected, strokes.indices.contains(index), let box = handleBox(of: strokes[index]),

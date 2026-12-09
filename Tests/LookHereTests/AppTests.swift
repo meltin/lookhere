@@ -129,6 +129,11 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
         #expect(model.tool == .highlighter && model.showsOptions)
         view.begin(at: CGPoint(x: 20, y: 20))
         #expect(!model.showsOptions)
+        // 画面を触ると、カーソル強調の帯はしまわれる（選択ツールでも）
+        model.select(.select)
+        model.pickHighlight()
+        view.begin(at: CGPoint(x: 20, y: 20))
+        #expect(!model.showsHighlightOptions && !model.optionsVisible)
         _ = window
     }
 }
