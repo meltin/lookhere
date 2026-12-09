@@ -157,6 +157,7 @@ final class ToolbarModel {
     /// ツールバーのボタンから選ぶ。選択中のツールをもう一度押すと、帯を出し入れする。
     /// 撮影だけは、もう一度押すと前のツールに戻る（撮るのをやめる）
     func pick(_ tool: Tool) {
+        returnTool = nil // V を自分で押したら、描くツールには戻らない
         if self.tool == tool, extraOptions == nil {
             if tool == .capture { select(toolBeforeCapture) } else { showsOptions.toggle() }
         } else {

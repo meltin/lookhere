@@ -84,7 +84,9 @@ final class CanvasView: NSView, NSTextFieldDelegate {
                     return resizeCursor(corner: corner, anchor: CGPoint(x: box.minX + box.maxX - corner.x, y: box.minY + box.maxY - corner.y))
                 }
             }
-            return hitIndex(at: point) != nil ? .openHand : .arrow
+            if hitIndex(at: point) != nil { return .openHand }
+            // 描くツールから入った選択では、何もない場所を押すと描き始めるので、そのツールのカーソルにする
+            return model.returnTool.map { $0 == .text ? .iBeam : .crosshair } ?? .arrow
         case .capture:
             return model.capturesWindow ? Self.cameraCursor : .crosshair
         default:

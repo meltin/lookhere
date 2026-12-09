@@ -406,12 +406,19 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
         view.drag(to: CGPoint(x: 50, y: 80))
         view.end()
         #expect(model.tool == .select && view.selected == 0 && view.strokes[0].points.first == CGPoint(x: 50, y: 40))
+        #expect(view.cursor(at: CGPoint(x: 180, y: 180)) == .crosshair) // 何もない場所は、次に描くペンのカーソル
         // 何もない場所（枠の内側も）を押すと、ペンに戻って、そのまま描く
         view.begin(at: CGPoint(x: 90, y: 80))
         view.drag(to: CGPoint(x: 100, y: 90))
         view.end()
         #expect(model.tool == .pen && view.selected == nil && view.strokes.map(\.tool) == [.rectangle, .pen])
-        // V を自分で選んだときは、何もない場所を押してもツールは変わらない
+        // 掴んだあとに V を自分で押したとき、V を自分で選んだときは、何もない場所を押してもツールは変わらない
+        view.begin(at: CGPoint(x: 50, y: 80))
+        view.end()
+        model.pick(.select)
+        view.begin(at: CGPoint(x: 180, y: 180))
+        view.end()
+        #expect(model.tool == .select && view.strokes.count == 2 && view.cursor(at: CGPoint(x: 180, y: 180)) == .arrow)
         model.select(.select)
         view.begin(at: CGPoint(x: 180, y: 180))
         view.end()
