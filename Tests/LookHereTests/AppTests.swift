@@ -209,6 +209,19 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
         #expect(view.strokes[0].points == [CGPoint(x: 20, y: 20), CGPoint(x: 20, y: 20)])
         view.drag(to: CGPoint(x: 260, y: 200), constrained: true)
         view.end()
+        // 引いている途中で Shift を押したら、押した時点の比を保つ。押した瞬間には何も動かない
+        view.begin(at: CGPoint(x: 260, y: 200))
+        view.drag(to: CGPoint(x: 500, y: 200)) // 横だけ 2 倍。480 × 180
+        view.drag(to: CGPoint(x: 500, y: 200), constrained: true)
+        #expect(view.strokes[0].points == [CGPoint(x: 20, y: 20), CGPoint(x: 500, y: 200)])
+        view.drag(to: CGPoint(x: 260, y: 110), constrained: true) // その比（8:3）の対角線の上を、半分まで戻す
+        #expect(view.strokes[0].points == [CGPoint(x: 20, y: 20), CGPoint(x: 260, y: 110)])
+        view.end()
+        // つまみの端を掴んでも、掴んだ瞬間には跳ねない
+        view.begin(at: CGPoint(x: 264, y: 113))
+        view.drag(to: CGPoint(x: 265, y: 113))
+        #expect(view.strokes[0].points == [CGPoint(x: 20, y: 20), CGPoint(x: 261, y: 110)])
+        view.end()
         // 帯の「塗りつぶす」は、選んでいるものに効く
         model.fillsShapes = true
         view.applyOptionsToSelected()

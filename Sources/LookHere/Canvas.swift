@@ -27,6 +27,8 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     // 選んだものを動かしている間の、掴んだ点と掴む前の一覧。四隅のつまみを掴んだら、反対の角を軸に伸び縮みさせる。
     // つまみの少し外側を掴んだら、中心で回す
     private var grab: (point: CGPoint, before: [Stroke], resize: (anchor: CGPoint, corner: CGPoint)?, isRotating: Bool)?
+    // つまみを引いている間の、Shift を押す直前の縦横の倍率。Shift を押している間は、この時点の比を保つ
+    private var freeScale: (x: CGFloat, y: CGFloat) = (1, 1)
     /// ウィンドウを撮るとき、マウスの下の窓に出す枠
     var hoverRect: NSRect? { didSet { if hoverRect != oldValue { ink.needsDisplay = true } } }
     /// 範囲を撮るときの照準。マウスの位置（画面の端から端までの線を引く）と、その周りを拡大した画像
@@ -283,6 +285,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
                 if let corner = corners(of: box).first(where: { isNear($0, local) }) {
                     let anchor = CGPoint(x: box.minX + box.maxX - corner.x, y: box.minY + box.maxY - corner.y)
                     grab = (point: point, before: strokes, resize: (anchor: anchor, corner: corner), isRotating: false)
+                    freeScale = (1, 1)
                     return
                 }
             }
@@ -332,21 +335,25 @@ final class CanvasView: NSView, NSTextFieldDelegate {
                 moved.rotation = constrained ? (angle / step).rounded() * step : angle
             } else if let resize = grab.resize {
                 let (anchor, corner) = (resize.anchor, resize.corner)
-                // つまみと角は、回す前の向きで持っている。マウスの位置もそこへ戻して比べる
-                let point = local(point, in: before)
+                // つまみと角は、回す前の向きで持っている。マウスの位置もそこへ戻して比べる。
+                // つまみの真ん中を掴んだとは限らないので、掴んだ点からの動きを、つまみの位置に足す（掴んだ瞬間に跳ねない）
+                let (here, grabbed) = (local(point, in: before), local(grab.point, in: before))
+                let point = CGPoint(x: corner.x + here.x - grabbed.x, y: corner.y + here.y - grabbed.y)
                 if [.text, .counter].contains(moved.tool) {
                     moved = rescaled(moved, anchor: anchor, corner: corner, to: point)
                 } else {
                     // 反対の角を軸に、つまみの動きに合わせて伸び縮みさせる（幅や高さのない線は、その向きには伸ばさない）
                     var sx = corner.x == anchor.x ? 1 : (point.x - anchor.x) / (corner.x - anchor.x)
                     var sy = corner.y == anchor.y ? 1 : (point.y - anchor.y) / (corner.y - anchor.y)
-                    // Shift を押している間は、縦横の比を保つ。マウスの位置を、反対の角からつまみへの対角線に下ろして、
-                    // その長さの比を縦にも横にも使う。縦と横の倍率の大きいほうに揃えると、細長い図形では、
-                    // 短い辺の向きに少し動いただけで全体が何倍にもなる
-                    if constrained, corner.x != anchor.x, corner.y != anchor.y {
-                        let (dx, dy) = (corner.x - anchor.x, corner.y - anchor.y)
+                    // Shift を押している間は、押した時点の縦横の比を保つ（掴んだときの比に戻すと、押した瞬間に辺が跳ねる）。
+                    // マウスの位置を、反対の角から「押した時点のつまみ」への対角線に下ろして、その長さの比を縦にも横にも掛ける。
+                    // 縦と横の倍率の大きいほうに揃えると、細長い図形では、短い辺の向きに少し動いただけで全体が何倍にもなる
+                    let (dx, dy) = ((corner.x - anchor.x) * freeScale.x, (corner.y - anchor.y) * freeScale.y)
+                    if constrained, dx != 0, dy != 0 {
                         let scale = ((point.x - anchor.x) * dx + (point.y - anchor.y) * dy) / (dx * dx + dy * dy)
-                        (sx, sy) = (scale, scale)
+                        (sx, sy) = (freeScale.x * scale, freeScale.y * scale)
+                    } else {
+                        freeScale = (sx, sy)
                     }
                     moved.points = moved.points.map { CGPoint(x: anchor.x + ($0.x - anchor.x) * sx, y: anchor.y + ($0.y - anchor.y) * sy) }
                 }
