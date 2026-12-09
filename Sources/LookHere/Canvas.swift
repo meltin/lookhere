@@ -23,7 +23,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     // 選択ツールで選んでいるもの（strokes の位置）
     private(set) var selected: Int?
     // 選んだものを動かしている間の、掴んだ点と掴む前の一覧。四隅のつまみを掴んだら、反対の角を軸に伸び縮みさせる。
-    // 上のつまみを掴んだら、中心で回す
+    // つまみの少し外側を掴んだら、中心で回す
     private var grab: (point: CGPoint, before: [Stroke], resize: (anchor: CGPoint, corner: CGPoint)?, isRotating: Bool)?
     /// ウィンドウを撮るとき、マウスの下の窓に出す枠
     var hoverRect: NSRect? { didSet { if hoverRect != oldValue { ink.needsDisplay = true } } }
@@ -80,7 +80,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             }
             if let index = selected, strokes.indices.contains(index), let box = handleBox(of: strokes[index]) {
                 let local = local(point, in: strokes[index])
-                if isNear(rotateKnob(of: box), local) { return Self.rotateCursor }
+                if isInRotateZone(local, of: box) { return Self.rotateCursor }
                 if let corner = corners(of: box).first(where: { isNear($0, local) }) {
                     return resizeCursor(corner: corner, anchor: CGPoint(x: box.minX + box.maxX - corner.x, y: box.minY + box.maxY - corner.y))
                 }
@@ -95,7 +95,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
 
     /// ウィンドウを撮るときのカーソル
     private static let cameraCursor = symbolCursor("camera.fill")
-    /// 回すつまみの上のカーソル
+    /// 角の外側で、回せることを示すカーソル
     private static let rotateCursor = symbolCursor("arrow.clockwise")
 
     /// 白い記号に影を付けて、明るい画面でも見えるようにしたカーソル
@@ -219,10 +219,10 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         // 画面を触ったら、カーソル強調とクリックの効果の帯はしまう。残すと、選択ツールで選んだものの帯が出ない
         if model.extraOptions != nil { (model.showsOptions, model.extraOptions) = (false, nil) }
         if model.tool == .select {
-            // 選んでいるものの上のつまみを掴んだら回し、四隅のつまみを掴んだら大きさを変える
+            // 選んでいるものの四隅のつまみを掴んだら大きさを変え、その少し外側を掴んだら回す
             if let index = selected, strokes.indices.contains(index), let box = handleBox(of: strokes[index]) {
                 let local = local(point, in: strokes[index])
-                if isNear(rotateKnob(of: box), local) {
+                if isInRotateZone(local, of: box) {
                     grab = (point: point, before: strokes, resize: nil, isRotating: true)
                     return
                 }
@@ -408,8 +408,11 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     /// 画面の上の点を、回す前の向きの座標に戻す。当たり判定とつまみは、こちらの座標で見る
     private func local(_ point: CGPoint, in stroke: Stroke) -> CGPoint { point.applying(turn(of: stroke).inverted()) }
 
-    /// 回すつまみの場所。枠の上の辺の真ん中から、少し離す
-    private func rotateKnob(of box: NSRect) -> CGPoint { CGPoint(x: box.midX, y: box.maxY + 26) }
+    /// 回すために掴める場所。四隅のつまみのすぐ外側で、選んだものの上（動かすために掴む場所）は除く
+    private func isInRotateZone(_ point: CGPoint, of box: NSRect) -> Bool {
+        !box.insetBy(dx: -6, dy: -6).contains(point)
+            && corners(of: box).contains { !isNear($0, point) && hypot($0.x - point.x, $0.y - point.y) <= 26 }
+    }
 
     private func isNear(_ knob: CGPoint, _ point: CGPoint) -> Bool { hypot(knob.x - point.x, knob.y - point.y) <= 10 }
 
@@ -580,15 +583,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             // 大きさを変えるつまみ。白い丸に、枠と同じ色の縁
             let shadow = NSShadow()
             (shadow.shadowColor, shadow.shadowBlurRadius, shadow.shadowOffset) = (NSColor.black.withAlphaComponent(0.3), 2, NSSize(width: 0, height: -0.5))
-            if let box {
-                // 回すつまみへ伸びる線
-                let stem = NSBezierPath()
-                stem.move(to: CGPoint(x: box.midX, y: box.maxY))
-                stem.line(to: rotateKnob(of: box))
-                stem.lineWidth = 2
-                stem.stroke()
-            }
-            (box.map { corners(of: $0) + [rotateKnob(of: $0)] } ?? []).forEach { corner in
+            (box.map(corners(of:)) ?? []).forEach { corner in
                 let knob = NSBezierPath(ovalIn: NSRect(x: corner.x - 7, y: corner.y - 7, width: 14, height: 14))
                 NSGraphicsContext.saveGraphicsState()
                 shadow.set()

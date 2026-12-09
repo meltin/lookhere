@@ -339,7 +339,7 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
     #expect(model.tool == .arrow && model.showsOptions)
 }
 
-@MainActor @Test func draggingTheTopKnobRotatesTheSelection() async throws {
+@MainActor @Test func draggingJustOutsideACornerRotatesTheSelection() async throws {
     try await withTemporaryStore { store in
         let model = ToolbarModel()
         let (view, window) = makeCanvas(store: store, model: model)
@@ -352,9 +352,10 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
         model.select(.select)
         view.begin(at: CGPoint(x: 100, y: 100))
         view.end()
-        // 上のつまみ（枠の上 26pt）を、中心の右へ回す。4 分の 1 回転して縦長になる
-        view.begin(at: CGPoint(x: 100, y: 136))
-        view.drag(to: CGPoint(x: 136, y: 100))
+        // 右上の角（160, 110）の少し外側を掴み、中心のまわりを時計回りに 4 分の 1 回す。縦長になる
+        #expect(view.cursor(at: CGPoint(x: 160, y: 110)) != view.cursor(at: CGPoint(x: 172, y: 122)))
+        view.begin(at: CGPoint(x: 172, y: 122))
+        view.drag(to: CGPoint(x: 122, y: 28))
         view.end()
         func alpha(of bitmap: NSBitmapImageRep, x: Int, y: Int) throws -> CGFloat {
             try #require(bitmap.colorAt(x: bitmap.pixelsWide * x / 200, y: bitmap.pixelsHigh * y / 200)).alphaComponent
