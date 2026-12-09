@@ -252,7 +252,7 @@ struct ToolbarView: View {
                 // クリックした場所に出す効果。選んでいるほうをもう一度押すと、出さなくなる
                 let effects: [(Config.CursorHighlight.ClickEffect, String, String)] = [
                     (.ripple, "dot.circle.and.hand.point.up.left.fill", "クリックした場所に波紋を出す"),
-                    (.burst, "rays", "クリックした場所に、はじける線を出す"),
+                    (.burst, "sparkles", "クリックした場所に、はじける線を出す"),
                 ]
                 ForEach(effects, id: \.0) { effect, symbol, label in
                     let isOn = store.config.cursorHighlight.clickRipple && store.config.cursorHighlight.clickEffect == effect
