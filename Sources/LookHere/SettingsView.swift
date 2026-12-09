@@ -1,9 +1,13 @@
+import ServiceManagement
 import SwiftUI
 
 struct SettingsView: View {
     @ObservedObject var store: SettingsStore
     let onCheckForUpdates: () -> Void
     @State private var hotkeyDraft = ""
+    // ログイン時に起動するかは macOS が持つ。設定ファイルには書かない（別の Mac に持っていく値ではないため）
+    @State private var launchesAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var loginError: String?
 
     @State private var page = Page.general
 
@@ -40,6 +44,20 @@ struct SettingsView: View {
     @ViewBuilder private var content: some View {
         switch page {
         case .general:
+            Section {
+                Toggle("ログイン時に起動する", isOn: Binding(get: { launchesAtLogin }, set: { isOn in
+                    do {
+                        if isOn { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+                        loginError = nil
+                    } catch {
+                        loginError = error.localizedDescription
+                    }
+                    launchesAtLogin = SMAppService.mainApp.status == .enabled
+                }))
+                if let loginError {
+                    Text("切り替えられませんでした。\(loginError)").font(.footnote).foregroundStyle(.red)
+                }
+            }
             Section("ツールバー") {
                 Picker("位置", selection: $store.config.toolbarEdge) {
                     ForEach(ToolbarEdge.allCases, id: \.self) { Text($0.label).tag($0) }
@@ -71,7 +89,7 @@ struct SettingsView: View {
             }
         case .cursor:
             Section {
-                Toggle("起動時に表示する", isOn: $store.config.cursorHighlight.enabled)
+                Toggle("LookHere を起動したときから出す", isOn: $store.config.cursorHighlight.enabled)
                 Picker("形", selection: $store.config.cursorHighlight.style) {
                     Text("輪").tag(Config.CursorHighlight.Style.ring)
                     Text("線だけ").tag(Config.CursorHighlight.Style.outline)
