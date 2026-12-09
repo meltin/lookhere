@@ -171,9 +171,11 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
         model.tool = .select
         view.begin(at: CGPoint(x: 150, y: 150)) // 何もない場所
         #expect(view.selected == nil)
-        view.begin(at: CGPoint(x: 50, y: 50))
+        view.begin(at: CGPoint(x: 50, y: 50)) // 枠だけの四角の内側は、当たらない
+        #expect(view.selected == nil)
+        view.begin(at: CGPoint(x: 20, y: 50)) // 枠の線の上
         #expect(view.selected == 0)
-        view.drag(to: CGPoint(x: 60, y: 70))
+        view.drag(to: CGPoint(x: 30, y: 70))
         view.end()
         #expect(view.strokes[0].points == [CGPoint(x: 30, y: 40), CGPoint(x: 90, y: 100)])
 
@@ -184,7 +186,7 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
         view.undo() // 動かす前に戻る
         #expect(view.strokes[0].points == [CGPoint(x: 20, y: 20), CGPoint(x: 80, y: 80)])
 
-        view.begin(at: CGPoint(x: 50, y: 50))
+        view.begin(at: CGPoint(x: 50, y: 20))
         view.end()
         // カーソルは、選んだものの上では手、つまみの上では大きさを変える形、何もない場所では矢印
         #expect(view.cursor(at: CGPoint(x: 50, y: 20)) == .openHand)
@@ -385,6 +387,35 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
         #expect(model.selectedKind == .rectangle)
         view.undo()
         #expect(try alpha(of: try render(view), x: 150, y: 100) > 0.9)
+        _ = window
+    }
+}
+
+@MainActor @Test func drawingToolsGrabWhatIsUnderTheCursorAndReturnOnAnEmptyClick() async throws {
+    try await withTemporaryStore { store in
+        let model = ToolbarModel()
+        let (view, window) = makeCanvas(store: store, model: model)
+        model.select(.rectangle)
+        view.begin(at: CGPoint(x: 40, y: 40))
+        view.drag(to: CGPoint(x: 120, y: 120))
+        view.end()
+        // ペンのまま、枠の線の上を押すと、選んで動かせる
+        model.select(.pen)
+        #expect(view.cursor(at: CGPoint(x: 40, y: 80)) == .openHand && view.cursor(at: CGPoint(x: 80, y: 80)) == .crosshair)
+        view.begin(at: CGPoint(x: 40, y: 80))
+        view.drag(to: CGPoint(x: 50, y: 80))
+        view.end()
+        #expect(model.tool == .select && view.selected == 0 && view.strokes[0].points.first == CGPoint(x: 50, y: 40))
+        // 何もない場所（枠の内側も）を押すと、ペンに戻って、そのまま描く
+        view.begin(at: CGPoint(x: 90, y: 80))
+        view.drag(to: CGPoint(x: 100, y: 90))
+        view.end()
+        #expect(model.tool == .pen && view.selected == nil && view.strokes.map(\.tool) == [.rectangle, .pen])
+        // V を自分で選んだときは、何もない場所を押してもツールは変わらない
+        model.select(.select)
+        view.begin(at: CGPoint(x: 180, y: 180))
+        view.end()
+        #expect(model.tool == .select && view.strokes.count == 2)
         _ = window
     }
 }

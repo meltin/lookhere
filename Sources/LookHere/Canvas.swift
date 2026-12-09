@@ -72,8 +72,6 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     /// その場所で出すカーソル。ツールと、マウスの下にあるものに合わせる
     func cursor(at point: CGPoint) -> NSCursor {
         switch model.tool {
-        case .text:
-            return .iBeam
         case .select:
             if let grab {
                 if grab.isRotating, let index = selected, strokes.indices.contains(index) { return rotateCursor(at: point, around: strokes[index]) }
@@ -86,11 +84,13 @@ final class CanvasView: NSView, NSTextFieldDelegate {
                     return resizeCursor(corner: corner, anchor: CGPoint(x: box.minX + box.maxX - corner.x, y: box.minY + box.maxY - corner.y))
                 }
             }
-            return strokes.contains { hit($0, at: point) } ? .openHand : .arrow
-        case .capture where model.capturesWindow:
-            return Self.cameraCursor
+            return hitIndex(at: point) != nil ? .openHand : .arrow
+        case .capture:
+            return model.capturesWindow ? Self.cameraCursor : .crosshair
         default:
-            return .crosshair
+            // 描くツールのままでも、描いたものの上では掴める
+            if hitIndex(at: point) != nil { return .openHand }
+            return model.tool == .text ? .iBeam : .crosshair
         }
     }
 
@@ -266,6 +266,8 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         isRestyling = false
         // 画面を触ったら、カーソル強調とクリックの効果の帯はしまう。残すと、選択ツールで選んだものの帯が出ない
         if model.extraOptions != nil { (model.showsOptions, model.extraOptions) = (false, nil) }
+        // V にしていなくても、描いたものの上を押したら、選択ツールに替えて掴む
+        if model.tool != .select, model.tool != .capture, hitIndex(at: point) != nil { model.selectTemporarily() }
         if model.tool == .select {
             // 選んでいるものの四隅のつまみを掴んだら大きさを変え、その少し外側を掴んだら回す
             if let index = selected, strokes.indices.contains(index), let box = handleBox(of: strokes[index]) {
@@ -280,12 +282,15 @@ final class CanvasView: NSView, NSTextFieldDelegate {
                     return
                 }
             }
-            // 手前に描いたものから当たりを見る
-            selected = strokes.indices.reversed().first { hit(strokes[$0], at: point) }
+            selected = hitIndex(at: point)
             if selected == nil { grab = nil } else { grab = (point: point, before: strokes, resize: nil, isRotating: false) }
             if let index = selected { adoptStyle(of: strokes[index]) }
-            redraw()
-            return
+            // 描くツールから入った選択は、何もない場所を押すと元のツールに戻り、そのまま描き始める
+            guard selected == nil, let tool = model.returnTool else {
+                redraw()
+                return
+            }
+            model.select(tool)
         }
         selected = nil
         model.showsOptions = false // 描いている間は、色と太さの帯で画面を隠さない
@@ -391,11 +396,32 @@ final class CanvasView: NSView, NSTextFieldDelegate {
 
     // MARK: 選択
 
+    /// 手前に描いたものから見て、その点にある最初のもの。
+    /// 描くツールのまま掴むとき（選択ツールを自分で選んでいないとき）は、上に描き足すことの多いもの
+    /// （スポットライト・ぼかし）と、すぐ消える線は当てない
+    private func hitIndex(at point: CGPoint) -> Int? {
+        let isImplicit = model.tool != .select || model.returnTool != nil
+        return strokes.indices.reversed().first {
+            !(isImplicit && [.spotlight, .mosaic, .fading].contains(strokes[$0].tool)) && hit(strokes[$0], at: point)
+        }
+    }
+
     private func hit(_ stroke: Stroke, at point: CGPoint) -> Bool {
         let point = local(point, in: stroke)
+        let reach = max(stroke.width / 2, 8)
         return switch stroke.tool {
         case .pen, .highlighter, .fading, .arrow:
-            distance(from: point, toPolyline: stroke.points) <= max(stroke.width / 2, 8)
+            distance(from: point, toPolyline: stroke.points) <= reach
+        case .rectangle where !stroke.isFilled, .ellipse where !stroke.isFilled:
+            // 枠だけの図形は、線の上だけ当てる。内側は空いているので、そこには描き足せる
+            rect(of: stroke).map { rect in
+                func contains(_ box: NSRect) -> Bool {
+                    guard box.width > 0, box.height > 0 else { return false }
+                    guard stroke.tool == .ellipse else { return box.contains(point) }
+                    return pow((point.x - box.midX) / (box.width / 2), 2) + pow((point.y - box.midY) / (box.height / 2), 2) <= 1
+                }
+                return contains(rect.insetBy(dx: -reach, dy: -reach)) && !contains(rect.insetBy(dx: reach, dy: reach))
+            } ?? false
         default:
             frame(of: stroke).insetBy(dx: -6, dy: -6).contains(point)
         }

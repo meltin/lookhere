@@ -121,8 +121,19 @@ final class ToolbarModel {
     // 最後に使った手描きの線。ツールバーのペンのボタンは、これを選ぶ
     var lastFreehand: Tool = .pen
 
+    /// 描くツールのまま、描いたものの上を押して選択に入ったときの、元のツール。何もない場所を押すと、これに戻って描く
+    @ObservationIgnored private(set) var returnTool: Tool?
+
+    /// 描いたものの上を押したとき。選択ツールに替えるが、元のツールを覚えておく
+    func selectTemporarily() {
+        let from = tool
+        select(.select)
+        returnTool = from
+    }
+
     /// ツールを選んで、色と太さの帯を出す
     func select(_ tool: Tool) {
+        returnTool = nil
         if tool == .capture, self.tool != .capture { toolBeforeCapture = self.tool }
         self.tool = tool
         if Tool.freehand.contains(tool) { lastFreehand = tool }
