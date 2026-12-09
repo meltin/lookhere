@@ -73,9 +73,13 @@ struct Config: Codable, Equatable {
         mosaicStrength = try values.decodeIfPresent(Double.self, forKey: .mosaicStrength) ?? defaults.mosaicStrength
     }
 
-    // 帯と設定画面で選べる 5 段階。ファイルにはほかの値も書ける（そのときは、どの段階も選ばれていない）
+    // 帯と設定画面で選べる 5 段階。ファイルにはほかの値も書けて、つまみで大きさを変えたものを選んだときも
+    // ほかの値になる。そのときは、いちばん近い段階を選んでいるものとして見せる
     static let strokeWidths = [2.0, 4, 6, 10, 16]
     static let highlightSizes = [40.0, 56, 72, 96, 128]
+    static func nearestStep(to value: Double, in steps: [Double]) -> Double {
+        steps.min { abs($0 - value) < abs($1 - value) } ?? value
+    }
 
     // 手で書かれた値をそのまま信用しない。使う直前に範囲へ収める
     var clampedStrokeWidth: CGFloat { min(max(strokeWidth, 1), 20) }

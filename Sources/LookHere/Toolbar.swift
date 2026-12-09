@@ -295,9 +295,12 @@ struct ToolbarView: View {
                     onOptionChange()
                 }
             }
-            // ツールごとのボタンがあるときは、太さとの間を区切る
-            if Tool.freehand.contains(model.tool) || [.arrow, .rectangle, .ellipse].contains(kind) { separator }
-            sizeSteps(Config.strokeWidths, \.strokeWidth, label: "太さ")
+            // 塗りつぶした四角と楕円は、太さを変えても見た目が変わらないので出さない
+            if !(model.fillsShapes && (kind == .rectangle || kind == .ellipse)) {
+                // ツールごとのボタンがあるときは、太さとの間を区切る
+                if Tool.freehand.contains(model.tool) || [.arrow, .rectangle, .ellipse].contains(kind) { separator }
+                sizeSteps(Config.strokeWidths, \.strokeWidth, label: kind == .text ? "文字の大きさ" : "太さ", isText: kind == .text)
+            }
             }
             }
         }
@@ -307,14 +310,20 @@ struct ToolbarView: View {
         .allowsHitTesting(model.optionsVisible)
     }
 
-    /// 太さや大きさを 5 段階から選ぶ丸。丸の大きさが、そのまま段階の見本になる
-    private func sizeSteps(_ values: [Double], _ key: WritableKeyPath<Config, Double>, label: String) -> some View {
+    /// 太さや大きさを 5 段階から選ぶ丸。丸の大きさが、そのまま段階の見本になる。テキストでは、大きさの違う「A」にする
+    private func sizeSteps(_ values: [Double], _ key: WritableKeyPath<Config, Double>, label: String, isText: Bool = false) -> some View {
         ForEach(Array(values.enumerated()), id: \.offset) { index, value in
-            let isSelected = store.config[keyPath: key] == value
+            let isSelected = Config.nearestStep(to: store.config[keyPath: key], in: values) == value
             let dot = CGFloat(4 + index * 3 + max(index - 2, 0))
+            let ink = isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary.opacity(0.8))
             Button { store.config[keyPath: key] = value } label: {
-                Circle().fill(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary.opacity(0.8)))
-                    .frame(width: dot, height: dot)
+                Group {
+                    if isText {
+                        Text(verbatim: "A").font(.system(size: CGFloat(10 + index * 3), weight: .semibold)).foregroundStyle(ink)
+                    } else {
+                        Circle().fill(ink).frame(width: dot, height: dot)
+                    }
+                }
                     .frame(width: Self.optionSize, height: Self.optionSize)
                     .background(isSelected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                     .contentShape(Rectangle())

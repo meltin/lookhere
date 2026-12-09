@@ -13,6 +13,8 @@ import Testing
     // 効果の色がない設定では、カーソル強調の色を引き継ぐ
     let old = try JSONDecoder().decode(Config.self, from: Data(##"{"cursorHighlight":{"color":"#FF0000","size":96}}"##.utf8))
     #expect(old.cursorHighlight.clickColor == "#FF0000" && old.cursorHighlight.clickSize == 96)
+    // 5 つのどれでもない値は、いちばん近い段階として見せる
+    #expect(Config.nearestStep(to: 7.3, in: Config.strokeWidths) == 6 && Config.nearestStep(to: 200, in: Config.highlightSizes) == 128)
     // 既定の太さと大きさは、5 段階のどれか
     #expect(Config.strokeWidths.contains(Config().strokeWidth) && Config.highlightSizes.contains(Config().cursorHighlight.size))
 }
