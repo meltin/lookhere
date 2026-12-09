@@ -317,3 +317,18 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
     model.showExtraOptions(.click, isOn: false)
     #expect(model.extraOptions == nil && model.optionsVisible)
 }
+
+@MainActor @Test func pickingCaptureAgainReturnsToThePreviousTool() {
+    let model = ToolbarModel()
+    var changes = 0
+    model.onCaptureChange = { changes += 1 }
+    model.pick(.arrow)
+    model.pick(.capture)
+    #expect(model.tool == .capture)
+    // 撮り方を切り替えたら、すぐ知らせる（窓の枠を片付けるため）
+    let before = changes
+    model.capturesWindow = true
+    #expect(changes == before + 1)
+    model.pick(.capture)
+    #expect(model.tool == .arrow && model.showsOptions)
+}

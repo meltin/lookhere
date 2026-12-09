@@ -84,8 +84,12 @@ enum ToolbarEdge: String, CaseIterable, Codable {
 @MainActor
 @Observable
 final class ToolbarModel {
-    var tool: Tool = .pen
+    var tool: Tool = .pen { didSet { onCaptureChange() } }
     var cursorHighlight = false
+    /// 撮影ツールの出し入れと、撮り方の切り替えを知らせる。マウスを動かす前に、窓の枠や照準を片付けるため
+    @ObservationIgnored var onCaptureChange: () -> Void = {}
+    // 撮影ツールに入る前のツール。撮影のボタンをもう一度押すと、これに戻る
+    @ObservationIgnored private var toolBeforeCapture: Tool = .pen
     /// ボタンに乗せたときの説明を出す。前面にならないアプリでは標準のツールチップが出ないので、自前の窓に出す
     @ObservationIgnored var onToolTip: (String?) -> Void = { _ in }
     /// 色と太さの帯を出しているか。ツールを選ぶと出て、描き始めると消える
@@ -106,7 +110,7 @@ final class ToolbarModel {
     // 四角と楕円を塗りつぶすか
     var fillsShapes = false
     // 撮影で、ドラッグした範囲ではなく、クリックしたウィンドウを撮るか
-    var capturesWindow = false
+    var capturesWindow = false { didSet { onCaptureChange() } }
     // 描画面の状態の写し。ボタンの見た目に使う
     var canUndo = false
     var canRedo = false
@@ -117,6 +121,7 @@ final class ToolbarModel {
 
     /// ツールを選んで、色と太さの帯を出す
     func select(_ tool: Tool) {
+        if tool == .capture, self.tool != .capture { toolBeforeCapture = self.tool }
         self.tool = tool
         if Tool.freehand.contains(tool) { lastFreehand = tool }
         (showsOptions, extraOptions) = (true, nil)
@@ -128,9 +133,14 @@ final class ToolbarModel {
         if isOn { (showsOptions, extraOptions) = (true, kind) } else if extraOptions == kind { extraOptions = nil }
     }
 
-    /// ツールバーのボタンから選ぶ。選択中のツールをもう一度押すと、帯を出し入れする
+    /// ツールバーのボタンから選ぶ。選択中のツールをもう一度押すと、帯を出し入れする。
+    /// 撮影だけは、もう一度押すと前のツールに戻る（撮るのをやめる）
     func pick(_ tool: Tool) {
-        if self.tool == tool, extraOptions == nil { showsOptions.toggle() } else { select(tool) }
+        if self.tool == tool, extraOptions == nil {
+            if tool == .capture { select(toolBeforeCapture) } else { showsOptions.toggle() }
+        } else {
+            select(tool)
+        }
     }
 }
 

@@ -282,6 +282,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             onClose: { [weak self] in self?.toggleToolbar() }
         ))
         model.onToolTip = { [weak self] in self?.showToolTip($0) }
+        model.onCaptureChange = { [weak self] in self?.updateCaptureHover() }
         return panel
     }
 
