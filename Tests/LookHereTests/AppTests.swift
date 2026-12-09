@@ -296,12 +296,12 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
     view.drag(to: CGPoint(x: 400, y: 400))
     view.end()
     let large = view.strokes[0].scale
-    #expect(large > 5)
+    #expect(large > 5 && model.selectedIsStretched) // 帯では、どの段階も点かない
     store.config.strokeColor = "#34C759"
     #expect(view.strokes[0].scale == large && view.strokes[0].color.hex == "#34C759")
     // 今と同じ段階を押しても、引き伸ばした分は戻る
     view.resetScaleOfSelected()
-    #expect(view.strokes[0].scale == 1 && view.strokes[0].width == before)
+    #expect(view.strokes[0].scale == 1 && view.strokes[0].width == before && !model.selectedIsStretched)
     view.undo() // 色と大きさは、続けて変えたので 1 回で戻る
     #expect(view.strokes[0].scale == large && view.strokes[0].color.hex != "#34C759")
     // 別の段階を選ぶと、引き伸ばした分は戻って、その段階の大きさにそろう

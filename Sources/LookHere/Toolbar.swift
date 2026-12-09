@@ -115,6 +115,8 @@ final class ToolbarModel {
     var canUndo = false
     var canRedo = false
     var selectedKind: Tool?
+    // 選んでいるものが、つまみで引き伸ばされているか。5 段階のどの大きさでもないので、帯ではどれも点けない
+    var selectedIsStretched = false
 
     // 最後に使った手描きの線。ツールバーのペンのボタンは、これを選ぶ
     var lastFreehand: Tool = .pen
@@ -300,7 +302,8 @@ struct ToolbarView: View {
             if !(model.fillsShapes && (kind == .rectangle || kind == .ellipse)) {
                 // ツールごとのボタンがあるときは、太さとの間を区切る
                 if Tool.freehand.contains(model.tool) || [.arrow, .rectangle, .ellipse].contains(kind) { separator }
-                sizeSteps(Config.strokeWidths, \.strokeWidth, label: kind == .text ? "文字の大きさ" : "太さ", isText: kind == .text, onPick: onWidthStep)
+                sizeSteps(Config.strokeWidths, \.strokeWidth, label: kind == .text ? "文字の大きさ" : "太さ", isText: kind == .text,
+                          isCustom: model.tool == .select && model.selectedIsStretched, onPick: onWidthStep)
             }
             }
             }
@@ -312,10 +315,11 @@ struct ToolbarView: View {
     }
 
     /// 太さや大きさを 5 段階から選ぶ丸。丸の大きさが、そのまま段階の見本になる。テキストでは、大きさの違う「A」にする
+    /// `isCustom` は、選んでいるものが 5 段階のどれでもない大きさのとき。どれも点けず、押すとその段階にそろう
     private func sizeSteps(_ values: [Double], _ key: WritableKeyPath<Config, Double>, label: String, isText: Bool = false,
-                           onPick: @escaping () -> Void = {}) -> some View {
+                           isCustom: Bool = false, onPick: @escaping () -> Void = {}) -> some View {
         ForEach(Array(values.enumerated()), id: \.offset) { index, value in
-            let isSelected = store.config[keyPath: key] == value
+            let isSelected = store.config[keyPath: key] == value && !isCustom
             let dot = CGFloat(4 + index * 3 + max(index - 2, 0))
             let ink = isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary.opacity(0.8))
             Button {

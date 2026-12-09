@@ -178,6 +178,8 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         if model.canUndo == undoStack.isEmpty { model.canUndo = !undoStack.isEmpty }
         if model.canRedo == redoStack.isEmpty { model.canRedo = !redoStack.isEmpty }
         if model.selectedKind != kind { model.selectedKind = kind }
+        let isStretched = selected.map { strokes.indices.contains($0) && strokes[$0].scale != 1 } ?? false
+        if model.selectedIsStretched != isStretched { model.selectedIsStretched = isStretched }
     }
 
     private func commit(_ next: [Stroke]) {
