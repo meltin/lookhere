@@ -104,32 +104,37 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         let center = pivot(of: stroke)
         let step = Int((atan2(point.y - center.y, point.x - center.x) / (.pi / 12)).rounded())
         if let cursor = Self.rotateCursors[step] { return cursor }
-        let (side, radius, spread) = (CGFloat(28), CGFloat(8), CGFloat.pi * 0.3)
+        let (side, radius, spread) = (CGFloat(26), CGFloat(11), CGFloat.pi * 0.31)
         let angle = CGFloat(step) * .pi / 12
         let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { _ in
             let middle = CGPoint(x: side / 2, y: side / 2)
             // 弧の中心を手前へずらして、弧の真ん中が画像の真ん中（指す場所）を通るようにする
             let origin = CGPoint(x: middle.x - radius * cos(angle), y: middle.y - radius * sin(angle))
-            let shape = NSBezierPath()
-            shape.appendArc(withCenter: origin, radius: radius, startAngle: (angle - spread) * 180 / .pi, endAngle: (angle + spread) * 180 / .pi)
-            // 両端に、弧の続きの向きを指す矢じりを付ける
+            // 矢じりの長さの分だけ、弧を手前で止める
+            let (headLength, headHalf) = (CGFloat(4.5), CGFloat(3))
+            let inset = headLength / radius
+            let arc = NSBezierPath()
+            arc.appendArc(withCenter: origin, radius: radius, startAngle: (angle - spread + inset) * 180 / .pi, endAngle: (angle + spread - inset) * 180 / .pi)
+            // 両端に、弧の続きの向きを指す細い三角を付ける
+            let heads = NSBezierPath()
             for sign in [CGFloat(-1), 1] {
-                let end = angle + sign * spread
-                let (out, along) = (CGPoint(x: cos(end), y: sin(end)), CGPoint(x: -sin(end) * sign, y: cos(end) * sign))
-                let base = CGPoint(x: origin.x + radius * out.x, y: origin.y + radius * out.y)
-                shape.move(to: CGPoint(x: base.x + out.x * 4, y: base.y + out.y * 4))
-                shape.line(to: CGPoint(x: base.x + along.x * 5.5, y: base.y + along.y * 5.5))
-                shape.line(to: CGPoint(x: base.x - out.x * 4, y: base.y - out.y * 4))
-                shape.close()
+                let (tip, base) = (angle + sign * spread, angle + sign * (spread - inset))
+                let out = CGPoint(x: cos(base), y: sin(base))
+                let foot = CGPoint(x: origin.x + radius * out.x, y: origin.y + radius * out.y)
+                heads.move(to: CGPoint(x: origin.x + radius * cos(tip), y: origin.y + radius * sin(tip)))
+                heads.line(to: CGPoint(x: foot.x + out.x * headHalf, y: foot.y + out.y * headHalf))
+                heads.line(to: CGPoint(x: foot.x - out.x * headHalf, y: foot.y - out.y * headHalf))
+                heads.close()
             }
-            // 黒い線に白い縁。明るい画面でも暗い画面でも見える
-            (shape.lineCapStyle, shape.lineJoinStyle) = (.round, .round)
-            for (color, width) in [(NSColor.white, CGFloat(4.5)), (NSColor.black, 2)] {
-                color.set()
-                shape.lineWidth = width
-                shape.stroke()
-                shape.fill()
-            }
+            // 細い黒に、1pt の白い縁。明るい画面でも暗い画面でも見える
+            NSColor.white.set()
+            (arc.lineWidth, heads.lineWidth, heads.lineJoinStyle) = (3.6, 2, .round)
+            arc.stroke()
+            heads.stroke()
+            NSColor.black.set()
+            arc.lineWidth = 1.6
+            arc.stroke()
+            heads.fill()
             return true
         }
         let cursor = NSCursor(image: image, hotSpot: NSPoint(x: side / 2, y: side / 2))
