@@ -265,10 +265,14 @@ struct ToolbarView: View {
                 ToolButton(symbol: "circle.circle", label: "輪", isSelected: style == .ring, size: Self.optionSize) { store.config.cursorHighlight.style = .ring }
                 ToolButton(symbol: "circle", label: "線だけ", isSelected: style == .outline, size: Self.optionSize) { store.config.cursorHighlight.style = .outline }
                 ToolButton(symbol: "circle.fill", label: "円", isSelected: style == .disc, size: Self.optionSize) { store.config.cursorHighlight.style = .disc }
+                separator
+                sizeSteps(Config.highlightSizes, \.cursorHighlight.size, label: "大きさ")
             } else if model.extraOptions == .click {
                 let effect = store.config.cursorHighlight.clickEffect
                 ToolButton(symbol: "dot.circle.and.hand.point.up.left.fill", label: "波紋", isSelected: effect == .ripple, size: Self.optionSize) { store.config.cursorHighlight.clickEffect = .ripple }
                 ToolButton(symbol: "sparkles", label: "はじける線", isSelected: effect == .burst, size: Self.optionSize) { store.config.cursorHighlight.clickEffect = .burst }
+                separator
+                sizeSteps(Config.highlightSizes, \.cursorHighlight.clickSize, label: "大きさ")
             } else {
             if Tool.freehand.contains(model.tool) {
                 ForEach(Tool.freehand) { kind in
@@ -291,13 +295,9 @@ struct ToolbarView: View {
                     onOptionChange()
                 }
             }
-            WidthSlider(value: $store.config.strokeWidth)
-                .frame(width: isVertical ? Self.optionSize : 96, height: isVertical ? 96 : Self.optionSize)
-                .accessibilityLabel("太さ")
-            // 今の太さの見本
-            Circle().fill(.primary)
-                .frame(width: store.config.clampedStrokeWidth, height: store.config.clampedStrokeWidth)
-                .frame(width: Self.optionSize, height: Self.optionSize)
+            // ツールごとのボタンがあるときは、太さとの間を区切る
+            if Tool.freehand.contains(model.tool) || [.arrow, .rectangle, .ellipse].contains(kind) { separator }
+            sizeSteps(Config.strokeWidths, \.strokeWidth, label: "太さ")
             }
             }
         }
@@ -305,6 +305,23 @@ struct ToolbarView: View {
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .opacity(model.optionsVisible ? 1 : 0)
         .allowsHitTesting(model.optionsVisible)
+    }
+
+    /// 太さや大きさを 5 段階から選ぶ丸。丸の大きさが、そのまま段階の見本になる
+    private func sizeSteps(_ values: [Double], _ key: WritableKeyPath<Config, Double>, label: String) -> some View {
+        ForEach(Array(values.enumerated()), id: \.offset) { index, value in
+            let isSelected = store.config[keyPath: key] == value
+            let dot = CGFloat(4 + index * 3 + max(index - 2, 0))
+            Button { store.config[keyPath: key] = value } label: {
+                Circle().fill(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary.opacity(0.8)))
+                    .frame(width: dot, height: dot)
+                    .frame(width: Self.optionSize, height: Self.optionSize)
+                    .background(isSelected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(label) \(index + 1)")
+        }
     }
 
     private var bar: some View {

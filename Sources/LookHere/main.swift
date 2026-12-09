@@ -113,6 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 // 窓の下地の layer は AppKit が書き換えるので、動かすのは自前の layer にする
                 host.borderWidth = 0
                 if wave.superlayer == nil { host.addSublayer(wave) }
+                let size = config.clampedClickSize
                 ripple.setContentSize(NSSize(width: size * 1.4, height: size * 1.4))
                 wave.frame = CGRect(x: 0, y: 0, width: size * 1.4, height: size * 1.4)
                 let isBurst = config.cursorHighlight.clickEffect == .burst

@@ -28,6 +28,7 @@ struct Config: Codable, Equatable {
         var clickRipple = false
         var clickEffect = ClickEffect.ripple
         var clickColor = "#FFCC00"
+        var clickSize = 72.0
 
         /// 輪（縁と薄い塗り）、線（縁だけ）、円（塗りだけ）
         enum Style: String, Codable, CaseIterable {
@@ -52,6 +53,7 @@ struct Config: Codable, Equatable {
             clickEffect = try values.decodeIfPresent(ClickEffect.self, forKey: .clickEffect) ?? defaults.clickEffect
             // 色を分ける前の設定では、効果もカーソル強調の色だった
             clickColor = try values.decodeIfPresent(String.self, forKey: .clickColor) ?? color
+            clickSize = try values.decodeIfPresent(Double.self, forKey: .clickSize) ?? size
         }
     }
 
@@ -71,10 +73,15 @@ struct Config: Codable, Equatable {
         mosaicStrength = try values.decodeIfPresent(Double.self, forKey: .mosaicStrength) ?? defaults.mosaicStrength
     }
 
+    // 帯と設定画面で選べる 5 段階。ファイルにはほかの値も書ける（そのときは、どの段階も選ばれていない）
+    static let strokeWidths = [2.0, 4, 6, 10, 16]
+    static let highlightSizes = [40.0, 56, 72, 96, 128]
+
     // 手で書かれた値をそのまま信用しない。使う直前に範囲へ収める
     var clampedStrokeWidth: CGFloat { min(max(strokeWidth, 1), 20) }
     var clampedMosaicStrength: CGFloat { min(max(mosaicStrength, 1), 20) }
     var clampedRingSize: CGFloat { min(max(cursorHighlight.size, 32), 200) }
+    var clampedClickSize: CGFloat { min(max(cursorHighlight.clickSize, 32), 200) }
 }
 
 extension NSColor {

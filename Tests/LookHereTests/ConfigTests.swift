@@ -11,8 +11,10 @@ import Testing
     #expect(config.cursorHighlight.style == .ring && !config.cursorHighlight.clickRipple && config.cursorHighlight.clickEffect == .ripple)
     #expect(config.strokeColor == Config().strokeColor)
     // 効果の色がない設定では、カーソル強調の色を引き継ぐ
-    let old = try JSONDecoder().decode(Config.self, from: Data(##"{"cursorHighlight":{"color":"#FF0000"}}"##.utf8))
-    #expect(old.cursorHighlight.clickColor == "#FF0000")
+    let old = try JSONDecoder().decode(Config.self, from: Data(##"{"cursorHighlight":{"color":"#FF0000","size":96}}"##.utf8))
+    #expect(old.cursorHighlight.clickColor == "#FF0000" && old.cursorHighlight.clickSize == 96)
+    // 既定の太さと大きさは、5 段階のどれか
+    #expect(Config.strokeWidths.contains(Config().strokeWidth) && Config.highlightSizes.contains(Config().cursorHighlight.size))
 }
 
 @Test func configRoundTripsThroughJSON() throws {
@@ -26,6 +28,7 @@ import Testing
     config.cursorHighlight.clickRipple = true
     config.cursorHighlight.clickEffect = .burst
     config.cursorHighlight.clickColor = "#00FF00"
+    config.cursorHighlight.clickSize = 128
     #expect(try JSONDecoder().decode(Config.self, from: JSONEncoder().encode(config)) == config)
 }
 

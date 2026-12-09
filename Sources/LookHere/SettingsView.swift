@@ -66,10 +66,7 @@ struct SettingsView: View {
         case .drawing:
             Section("線") {
                 ColorPicker("ペンと図形の色", selection: color(\.strokeColor), supportsOpacity: false)
-                LabeledContent("太さ") {
-                    Slider(value: $store.config.strokeWidth, in: 1...20, step: 1)
-                    Text("\(Int(store.config.strokeWidth))").monospacedDigit().frame(width: 28, alignment: .trailing)
-                }
+                steps("太さ", Config.strokeWidths, ["極細", "細", "中", "太", "極太"], $store.config.strokeWidth)
                 ColorPicker("蛍光ペンの色", selection: color(\.highlighterColor), supportsOpacity: false)
             }
         case .cursor:
@@ -82,10 +79,7 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.segmented)
                 ColorPicker("色", selection: color(\.cursorHighlight.color), supportsOpacity: false)
-                LabeledContent("大きさ") {
-                    Slider(value: $store.config.cursorHighlight.size, in: 32...200, step: 4)
-                    Text("\(Int(store.config.cursorHighlight.size))").monospacedDigit().frame(width: 28, alignment: .trailing)
-                }
+                steps("大きさ", Config.highlightSizes, Self.sizeNames, $store.config.cursorHighlight.size)
             }
             Section {
                 Toggle("クリックした場所に効果を出す", isOn: $store.config.cursorHighlight.clickRipple)
@@ -96,8 +90,9 @@ struct SettingsView: View {
                 .pickerStyle(.segmented)
                 .disabled(!store.config.cursorHighlight.clickRipple)
                 ColorPicker("色", selection: color(\.cursorHighlight.clickColor), supportsOpacity: false)
+                steps("大きさ", Config.highlightSizes, Self.sizeNames, $store.config.cursorHighlight.clickSize)
             } footer: {
-                Text("カーソル強調を出していなくても働きます。大きさは、カーソル強調と同じです。")
+                Text("カーソル強調を出していなくても働きます。")
             }
         case .about:
             Section {
@@ -110,6 +105,16 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    private static let sizeNames = ["最小", "小", "中", "大", "最大"]
+
+    /// 太さや大きさを 5 段階から選ぶ。ファイルに 5 つ以外の値が書いてあれば、どれも選ばれていない
+    private func steps(_ title: String, _ values: [Double], _ names: [String], _ selection: Binding<Double>) -> some View {
+        Picker(title, selection: selection) {
+            ForEach(Array(zip(values, names)), id: \.0) { value, name in Text(name).tag(value) }
+        }
+        .pickerStyle(.segmented)
     }
 
     // 設定ファイルには "#RRGGBB" で持ち、画面では色として見せる
