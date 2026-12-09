@@ -133,6 +133,14 @@ final class ToolbarModel {
         if isOn { (showsOptions, extraOptions) = (true, kind) } else if extraOptions == kind { extraOptions = nil }
     }
 
+    /// カーソル強調かクリックの効果のボタンを押したとき、入れてあるのに帯が出ていなければ、帯を出して true を返す。
+    /// このときは切らない。帯を見たいだけで切れてしまうと、入れ直すことになる
+    func revealsExtraOptions(_ kind: ExtraOptions, isOn: Bool) -> Bool {
+        guard isOn, !(extraOptions == kind && showsOptions) else { return false }
+        (showsOptions, extraOptions) = (true, kind)
+        return true
+    }
+
     /// ツールバーのボタンから選ぶ。選択中のツールをもう一度押すと、帯を出し入れする。
     /// 撮影だけは、もう一度押すと前のツールに戻る（撮るのをやめる）
     func pick(_ tool: Tool) {
@@ -313,12 +321,15 @@ struct ToolbarView: View {
                 }
                 separator
             }
-            // どちらも、押すたびに入れる・切る。入れたときは、帯にその色と種類を出す
+            // どちらも、押すたびに入れる・切る。入れたときは、帯にその色と種類を出す。
+            // 入れてあって帯が出ていないときは、まず帯を出す
             ToolButton(symbol: "dot.circle.and.cursorarrow", label: "カーソル強調", isSelected: model.cursorHighlight) {
+                if model.revealsExtraOptions(.highlight, isOn: model.cursorHighlight) { return }
                 onCursorHighlight()
                 model.showExtraOptions(.highlight, isOn: model.cursorHighlight)
             }
             ToolButton(symbol: "hand.tap", label: "クリックの効果", isSelected: store.config.cursorHighlight.clickRipple) {
+                if model.revealsExtraOptions(.click, isOn: store.config.cursorHighlight.clickRipple) { return }
                 store.config.cursorHighlight.clickRipple.toggle()
                 model.showExtraOptions(.click, isOn: store.config.cursorHighlight.clickRipple)
             }

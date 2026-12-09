@@ -316,6 +316,12 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
     #expect(model.extraOptions == .click)
     model.showExtraOptions(.click, isOn: false)
     #expect(model.extraOptions == nil && model.optionsVisible)
+    // 入れてあるのに帯が出ていなければ、ボタンは帯を出すだけ。出ていれば、切るほうへ進む
+    #expect(model.revealsExtraOptions(.click, isOn: true) && model.extraOptions == .click)
+    #expect(!model.revealsExtraOptions(.click, isOn: true))
+    model.showsOptions = false
+    #expect(model.revealsExtraOptions(.click, isOn: true) && model.optionsVisible)
+    #expect(!model.revealsExtraOptions(.highlight, isOn: false))
 }
 
 @MainActor @Test func pickingCaptureAgainReturnsToThePreviousTool() {
