@@ -74,11 +74,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             },
         ]
 
-        // 設定の窓を Esc で閉じる。日本語入力の変換中の Esc は、変換の取り消しなので通す
+        // 設定の窓を Esc と ⌘W で閉じる。日本語入力の変換中の Esc は、変換の取り消しなので通す。
+        // ⌘W は、ふつうはメニューの「閉じる」が受けるが、このアプリにはそのメニューがない
         escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             let isClosing = MainActor.assumeIsolated {
-                guard let window = self?.settingsWindow, event.window === window, Int(event.keyCode) == kVK_Escape,
-                      (window.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
+                guard let window = self?.settingsWindow, event.window === window else { return false }
+                let isCommandW = Int(event.keyCode) == kVK_ANSI_W
+                    && event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command
+                guard isCommandW || (Int(event.keyCode) == kVK_Escape
+                    && (window.firstResponder as? NSTextView)?.hasMarkedText() != true) else { return false }
                 window.performClose(nil)
                 return true
             }
