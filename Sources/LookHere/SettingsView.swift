@@ -109,9 +109,9 @@ struct SettingsView: View {
 
     private static let sizeNames = ["最小", "小", "中", "大", "最大"]
 
-    /// 太さや大きさを 5 段階から選ぶ。今の値が 5 つのどれでもなければ、いちばん近い段階を選んでいるものとして見せる
+    /// 太さや大きさを 5 段階から選ぶ
     private func steps(_ title: String, _ values: [Double], _ names: [String], _ selection: Binding<Double>) -> some View {
-        Picker(title, selection: Binding(get: { Config.nearestStep(to: selection.wrappedValue, in: values) }, set: { selection.wrappedValue = $0 })) {
+        Picker(title, selection: selection) {
             ForEach(Array(zip(values, names)), id: \.0) { value, name in Text(name).tag(value) }
         }
         .pickerStyle(.segmented)

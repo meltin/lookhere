@@ -355,7 +355,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         if let grab {
             // 動かしていたら、動かす前を取り消しの履歴に積む
             if let index = selected, grab.before.indices.contains(index),
-               grab.before[index].points != strokes[index].points || grab.before[index].width != strokes[index].width
+               grab.before[index].points != strokes[index].points || grab.before[index].scale != strokes[index].scale
                 || grab.before[index].rotation != strokes[index].rotation {
                 undoStack = undoStack + [grab.before]
                 redoStack = []
@@ -424,13 +424,13 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         return NSRect(x: xs.min() ?? 0, y: ys.min() ?? 0, width: (xs.max() ?? 0) - (xs.min() ?? 0), height: (ys.max() ?? 0) - (ys.min() ?? 0))
     }
 
-    /// テキストと番号は、太さで大きさが決まる。つまみを引いた分だけ太さを変え、反対の角は動かさない
+    /// テキストと番号は、つまみを引いた分だけ倍率を変え、反対の角は動かさない。
+    /// 太さは変えない。変えると、選んだときに 5 段階にない値が次に描く設定へ入ってしまう
     private func rescaled(_ stroke: Stroke, anchor: CGPoint, corner: CGPoint, to point: CGPoint) -> Stroke {
         let scale = hypot(point.x - anchor.x, point.y - anchor.y) / max(hypot(corner.x - anchor.x, corner.y - anchor.y), 1)
         var next = stroke
-        // 文字の大きさは 10 + 太さ × 3、番号の半径は 太さ × 2.2。大きいほうには限りを付けない
-        let width = stroke.tool == .text ? ((10 + stroke.width * 3) * scale - 10) / 3 : counterRadius(stroke) * scale / 2.2
-        next.width = max(width, 1)
+        // 大きいほうには限りを付けない
+        next.scale = max(stroke.scale * scale, 0.2)
         let size = frame(of: next).size
         let origin = CGPoint(x: corner.x > anchor.x ? anchor.x : anchor.x - size.width, y: corner.y > anchor.y ? anchor.y : anchor.y - size.height)
         // テキストは左下、番号は中心が位置
@@ -496,6 +496,8 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         let mosaic = stroke.tool == .mosaic ? MosaicLook(style: config.mosaicStyle, strength: config.clampedMosaicStrength) : stroke.mosaic
         guard color.hex != stroke.color.hex || width != stroke.width || heads != (stroke.startHead, stroke.endHead)
             || isFilled != stroke.isFilled || mosaic != stroke.mosaic else { return }
+        // 段階を選び直したら、つまみで引き伸ばした分は戻して、その段階の大きさにそろえる
+        if width != stroke.width { stroke.scale = 1 }
         (stroke.color, stroke.width, stroke.startHead, stroke.endHead, stroke.isFilled, stroke.mosaic) = (color, width, heads.0, heads.1, isFilled, mosaic)
         if !isRestyling {
             (undoStack, redoStack, isRestyling) = (undoStack + [strokes], [], true)
@@ -510,7 +512,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
 
     private func attributed(_ stroke: Stroke, alpha: CGFloat) -> NSAttributedString {
         NSAttributedString(string: stroke.text, attributes: [
-            .font: font(width: stroke.width),
+            .font: NSFont.systemFont(ofSize: font(width: stroke.width).pointSize * stroke.scale, weight: .semibold),
             .foregroundColor: stroke.color.withAlphaComponent(stroke.color.alphaComponent * alpha),
         ])
     }
@@ -698,7 +700,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         return NSRect(x: min(first.x, last.x), y: min(first.y, last.y), width: abs(last.x - first.x), height: abs(last.y - first.y))
     }
 
-    private func counterRadius(_ stroke: Stroke) -> CGFloat { max(9, stroke.width * 2.2) }
+    private func counterRadius(_ stroke: Stroke) -> CGFloat { max(9, stroke.width * 2.2) * stroke.scale }
 
     private func draw(_ stroke: Stroke, now: Date) {
         guard let first = stroke.points.first, let last = stroke.points.last else { return }

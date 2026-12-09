@@ -28,11 +28,11 @@ private func readConfig(_ url: URL) throws -> Config {
 
 @MainActor @Test func changesMadeInTheAppAreWrittenToTheFile() async throws {
     try await withTemporaryStore { store in
-        store.config.strokeWidth = 7
+        store.config.strokeWidth = 6
         store.config.toolbarEdge = .top
         try await Task.sleep(for: .milliseconds(800))
         let saved = try readConfig(store.url)
-        #expect(saved.strokeWidth == 7)
+        #expect(saved.strokeWidth == 6)
         #expect(saved.toolbarEdge == .top)
     }
 }
@@ -40,16 +40,17 @@ private func readConfig(_ url: URL) throws -> Config {
 @MainActor @Test func editsToTheFileReachTheApp() async throws {
     try await withTemporaryStore { store in
         // 上書き
-        try Data(#"{"strokeWidth":9}"#.utf8).write(to: store.url)
+        try Data(#"{"strokeWidth":6}"#.utf8).write(to: store.url)
         try await Task.sleep(for: .milliseconds(300))
-        #expect(store.config.strokeWidth == 9)
+        #expect(store.config.strokeWidth == 6)
         // 置き換え（エディタや chezmoi の書き方）を続けて2回
-        try Data(#"{"strokeWidth":11}"#.utf8).write(to: store.url, options: .atomic)
+        try Data(#"{"strokeWidth":10}"#.utf8).write(to: store.url, options: .atomic)
         try await Task.sleep(for: .milliseconds(300))
-        #expect(store.config.strokeWidth == 11)
+        #expect(store.config.strokeWidth == 10)
+        // 5 段階にない値は、いちばん近い段階として読む
         try Data(#"{"strokeWidth":13}"#.utf8).write(to: store.url, options: .atomic)
         try await Task.sleep(for: .milliseconds(300))
-        #expect(store.config.strokeWidth == 13)
+        #expect(store.config.strokeWidth == 10)
         // 手で書いた形は、中身が同じなら書き直さない
         try await Task.sleep(for: .milliseconds(600))
         try #expect(String(contentsOf: store.url, encoding: .utf8) == #"{"strokeWidth":13}"#)
@@ -176,8 +177,8 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
         view.end()
         #expect(view.strokes[0].points == [CGPoint(x: 30, y: 40), CGPoint(x: 90, y: 100)])
 
-        store.config.strokeWidth = 12 // 帯で太さを変えると、選んだものに反映される
-        #expect(view.strokes[0].width == 12)
+        store.config.strokeWidth = 10 // 帯で太さを変えると、選んだものに反映される
+        #expect(view.strokes[0].width == 10)
         view.undo()
         #expect(view.strokes[0].width == 4)
         view.undo() // 動かす前に戻る
@@ -286,21 +287,26 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
     view.drag(to: CGPoint(x: 127, y: 127))
     view.end()
     let after = view.strokes[0]
-    #expect(after.width > before * 1.5)
-    #expect(abs(after.points[0].x - after.width * 2.2 - 91) < 0.01)
-    #expect(abs(store.config.strokeWidth - after.width) < 0.01, "\(store.config.strokeWidth) \(after.width)") // 帯の太さにも映る
-    // スライダーの上限（20）を超えて大きくでき、色を変えても大きさは保たれる
-    view.begin(at: CGPoint(x: after.points[0].x + after.width * 2.2, y: after.points[0].y + after.width * 2.2))
+    #expect(after.scale > 1.5)
+    #expect(abs(after.points[0].x - 9 * after.scale - 91) < 0.01)
+    // 引き伸ばしても太さは段階のまま。次に描く設定にも、段階にない値は入らない
+    #expect(after.width == before && store.config.strokeWidth == before)
+    // 限りなく大きくでき、色を変えても大きさは保たれる
+    view.begin(at: CGPoint(x: after.points[0].x + 9 * after.scale, y: after.points[0].y + 9 * after.scale))
     view.drag(to: CGPoint(x: 400, y: 400))
     view.end()
-    let large = view.strokes[0].width
-    #expect(large > 20)
+    let large = view.strokes[0].scale
+    #expect(large > 5)
     store.config.strokeColor = "#34C759"
-    #expect(view.strokes[0].width == large && view.strokes[0].color.hex == "#34C759")
+    #expect(view.strokes[0].scale == large && view.strokes[0].color.hex == "#34C759")
+    // 段階を選び直すと、引き伸ばした分は戻って、その段階の大きさにそろう
+    store.config.strokeWidth = 10
+    #expect(view.strokes[0].scale == 1 && view.strokes[0].width == 10)
+    view.undo() // 色と段階は、続けて変えたので 1 回で戻る
+    #expect(view.strokes[0].scale == large && view.strokes[0].width == before)
     view.undo()
     view.undo()
-    view.undo()
-    #expect(view.strokes[0].width == before)
+    #expect(view.strokes[0].scale == 1 && view.strokes[0].width == before)
     _ = window
 }
 

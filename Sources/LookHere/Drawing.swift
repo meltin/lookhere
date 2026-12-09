@@ -17,6 +17,8 @@ struct Stroke {
     var endHead = false
     // ぼかしの見た目と強さ
     var mosaic = MosaicLook(style: .blur, strength: 8)
+    // テキストと番号を、つまみで引き伸ばした倍率。太さ（5 段階）は変えずに、見た目だけ大きくする
+    var scale: CGFloat = 1
     // 選択ツールで回した角度（ラジアン、反時計回り）。囲む四角の中心で回す。points は回す前のまま持つ
     var rotation: CGFloat = 0
     // 描き終えた時刻。自動で消える線は、ここからの経過で薄くなる

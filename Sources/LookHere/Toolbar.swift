@@ -313,7 +313,7 @@ struct ToolbarView: View {
     /// 太さや大きさを 5 段階から選ぶ丸。丸の大きさが、そのまま段階の見本になる。テキストでは、大きさの違う「A」にする
     private func sizeSteps(_ values: [Double], _ key: WritableKeyPath<Config, Double>, label: String, isText: Bool = false) -> some View {
         ForEach(Array(values.enumerated()), id: \.offset) { index, value in
-            let isSelected = Config.nearestStep(to: store.config[keyPath: key], in: values) == value
+            let isSelected = store.config[keyPath: key] == value
             let dot = CGFloat(4 + index * 3 + max(index - 2, 0))
             let ink = isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary.opacity(0.8))
             Button { store.config[keyPath: key] = value } label: {

@@ -47,13 +47,13 @@ struct Config: Codable, Equatable {
             let defaults = CursorHighlight()
             enabled = try values.decodeIfPresent(Bool.self, forKey: .enabled) ?? defaults.enabled
             color = try values.decodeIfPresent(String.self, forKey: .color) ?? defaults.color
-            size = try values.decodeIfPresent(Double.self, forKey: .size) ?? defaults.size
+            size = Config.nearestStep(to: try values.decodeIfPresent(Double.self, forKey: .size) ?? defaults.size, in: Config.highlightSizes)
             style = try values.decodeIfPresent(Style.self, forKey: .style) ?? defaults.style
             clickRipple = try values.decodeIfPresent(Bool.self, forKey: .clickRipple) ?? defaults.clickRipple
             clickEffect = try values.decodeIfPresent(ClickEffect.self, forKey: .clickEffect) ?? defaults.clickEffect
             // 色を分ける前の設定では、効果もカーソル強調の色だった
             clickColor = try values.decodeIfPresent(String.self, forKey: .clickColor) ?? color
-            clickSize = try values.decodeIfPresent(Double.self, forKey: .clickSize) ?? size
+            clickSize = Config.nearestStep(to: try values.decodeIfPresent(Double.self, forKey: .clickSize) ?? size, in: Config.highlightSizes)
         }
     }
 
@@ -64,7 +64,8 @@ struct Config: Codable, Equatable {
         let defaults = Config()
         toolbarEdge = try values.decodeIfPresent(ToolbarEdge.self, forKey: .toolbarEdge) ?? defaults.toolbarEdge
         strokeColor = try values.decodeIfPresent(String.self, forKey: .strokeColor) ?? defaults.strokeColor
-        strokeWidth = try values.decodeIfPresent(Double.self, forKey: .strokeWidth) ?? defaults.strokeWidth
+        // 5 段階にない値（前のスライダーで入れた値や、手で書いた値）は、いちばん近い段階として読む
+        strokeWidth = Self.nearestStep(to: try values.decodeIfPresent(Double.self, forKey: .strokeWidth) ?? defaults.strokeWidth, in: Self.strokeWidths)
         highlighterColor = try values.decodeIfPresent(String.self, forKey: .highlighterColor) ?? defaults.highlighterColor
         cursorHighlight = try values.decodeIfPresent(CursorHighlight.self, forKey: .cursorHighlight) ?? defaults.cursorHighlight
         hotkey = try values.decodeIfPresent(String.self, forKey: .hotkey) ?? defaults.hotkey
@@ -73,8 +74,7 @@ struct Config: Codable, Equatable {
         mosaicStrength = try values.decodeIfPresent(Double.self, forKey: .mosaicStrength) ?? defaults.mosaicStrength
     }
 
-    // 帯と設定画面で選べる 5 段階。ファイルにはほかの値も書けて、つまみで大きさを変えたものを選んだときも
-    // ほかの値になる。そのときは、いちばん近い段階を選んでいるものとして見せる
+    // 帯と設定画面で選べる 5 段階。設定の値は、必ずこのどれかにする（読み込むときに、いちばん近い段階へ寄せる）
     static let strokeWidths = [2.0, 4, 6, 10, 16]
     static let highlightSizes = [40.0, 56, 72, 96, 128]
     static func nearestStep(to value: Double, in steps: [Double]) -> Double {
