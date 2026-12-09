@@ -76,11 +76,12 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             return .iBeam
         case .select:
             if let grab {
-                return grab.isRotating ? Self.rotateCursor : grab.resize.map { resizeCursor(corner: $0.corner, anchor: $0.anchor) } ?? .closedHand
+                if grab.isRotating, let index = selected, strokes.indices.contains(index) { return rotateCursor(at: point, around: strokes[index]) }
+                return grab.resize.map { resizeCursor(corner: $0.corner, anchor: $0.anchor) } ?? .closedHand
             }
             if let index = selected, strokes.indices.contains(index), let box = handleBox(of: strokes[index]) {
                 let local = local(point, in: strokes[index])
-                if isInRotateZone(local, of: box) { return Self.rotateCursor }
+                if isInRotateZone(local, of: box) { return rotateCursor(at: point, around: strokes[index]) }
                 if let corner = corners(of: box).first(where: { isNear($0, local) }) {
                     return resizeCursor(corner: corner, anchor: CGPoint(x: box.minX + box.maxX - corner.x, y: box.minY + box.maxY - corner.y))
                 }
@@ -95,8 +96,46 @@ final class CanvasView: NSView, NSTextFieldDelegate {
 
     /// ウィンドウを撮るときのカーソル
     private static let cameraCursor = symbolCursor("camera.fill")
-    /// 角の外側で、回せることを示すカーソル
-    private static let rotateCursor = symbolCursor("arrow.clockwise")
+    // 回すカーソル。向き（15 度刻み）ごとに 1 度だけ作る
+    private static var rotateCursors: [Int: NSCursor] = [:]
+
+    /// 角の外側で、回せることを示すカーソル。両端に矢じりのある弧で、選んだものの中心から見て外へふくらむ向きにする
+    private func rotateCursor(at point: CGPoint, around stroke: Stroke) -> NSCursor {
+        let center = pivot(of: stroke)
+        let step = Int((atan2(point.y - center.y, point.x - center.x) / (.pi / 12)).rounded())
+        if let cursor = Self.rotateCursors[step] { return cursor }
+        let (side, radius, spread) = (CGFloat(28), CGFloat(8), CGFloat.pi * 0.3)
+        let angle = CGFloat(step) * .pi / 12
+        let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { _ in
+            let middle = CGPoint(x: side / 2, y: side / 2)
+            // 弧の中心を手前へずらして、弧の真ん中が画像の真ん中（指す場所）を通るようにする
+            let origin = CGPoint(x: middle.x - radius * cos(angle), y: middle.y - radius * sin(angle))
+            let shape = NSBezierPath()
+            shape.appendArc(withCenter: origin, radius: radius, startAngle: (angle - spread) * 180 / .pi, endAngle: (angle + spread) * 180 / .pi)
+            // 両端に、弧の続きの向きを指す矢じりを付ける
+            for sign in [CGFloat(-1), 1] {
+                let end = angle + sign * spread
+                let (out, along) = (CGPoint(x: cos(end), y: sin(end)), CGPoint(x: -sin(end) * sign, y: cos(end) * sign))
+                let base = CGPoint(x: origin.x + radius * out.x, y: origin.y + radius * out.y)
+                shape.move(to: CGPoint(x: base.x + out.x * 4, y: base.y + out.y * 4))
+                shape.line(to: CGPoint(x: base.x + along.x * 5.5, y: base.y + along.y * 5.5))
+                shape.line(to: CGPoint(x: base.x - out.x * 4, y: base.y - out.y * 4))
+                shape.close()
+            }
+            // 黒い線に白い縁。明るい画面でも暗い画面でも見える
+            (shape.lineCapStyle, shape.lineJoinStyle) = (.round, .round)
+            for (color, width) in [(NSColor.white, CGFloat(4.5)), (NSColor.black, 2)] {
+                color.set()
+                shape.lineWidth = width
+                shape.stroke()
+                shape.fill()
+            }
+            return true
+        }
+        let cursor = NSCursor(image: image, hotSpot: NSPoint(x: side / 2, y: side / 2))
+        Self.rotateCursors[step] = cursor
+        return cursor
+    }
 
     /// 白い記号に影を付けて、明るい画面でも見えるようにしたカーソル
     private static func symbolCursor(_ name: String) -> NSCursor {
