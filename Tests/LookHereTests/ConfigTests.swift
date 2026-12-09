@@ -8,7 +8,7 @@ import Testing
     #expect(config.toolbarEdge == .top)
     #expect(config.cursorHighlight.size == 100)
     #expect(config.cursorHighlight.enabled == Config().cursorHighlight.enabled)
-    #expect(config.cursorHighlight.style == .ring && !config.cursorHighlight.clickRipple)
+    #expect(config.cursorHighlight.style == .ring && !config.cursorHighlight.clickRipple && config.cursorHighlight.clickEffect == .ripple)
     #expect(config.strokeColor == Config().strokeColor)
 }
 
@@ -21,6 +21,7 @@ import Testing
     config.mosaicStyle = .pixel
     config.mosaicStrength = 12
     config.cursorHighlight.clickRipple = true
+    config.cursorHighlight.clickEffect = .burst
     #expect(try JSONDecoder().decode(Config.self, from: JSONEncoder().encode(config)) == config)
 }
 

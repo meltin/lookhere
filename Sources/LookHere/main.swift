@@ -27,7 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var applying: AnyCancellable?
     private var ring: NSWindow?
     private var ripple: NSWindow?
-    private let wave = CALayer()
+    private let wave = CAShapeLayer()
     private var toolbar: NSPanel?
     private var canvas: CanvasPanel?
     private var canvasView: CanvasView?
@@ -108,16 +108,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             layer.borderWidth = border
             layer.backgroundColor = color.withAlphaComponent(fill).cgColor
             moveRing()
-            // 波紋は輪より一回り大きい、縁だけの円
+            // クリックの効果（波紋の輪か、はじける線）は、輪より一回り大きい窓に描く
             if let ripple, let host = ripple.contentView?.layer {
                 // 窓の下地の layer は AppKit が書き換えるので、動かすのは自前の layer にする
                 host.borderWidth = 0
                 if wave.superlayer == nil { host.addSublayer(wave) }
                 ripple.setContentSize(NSSize(width: size * 1.4, height: size * 1.4))
                 wave.frame = CGRect(x: 0, y: 0, width: size * 1.4, height: size * 1.4)
-                wave.cornerRadius = size * 0.7
-                wave.borderWidth = 3
-                wave.borderColor = color.cgColor
+                let isBurst = config.cursorHighlight.clickEffect == .burst
+                wave.lineWidth = isBurst ? size * 0.05 : 3
+                wave.lineCap = .round
+                wave.path = isBurst ? clickBurstPath(radius: size * 0.7) : CGPath(ellipseIn: wave.frame.insetBy(dx: 1.5, dy: 1.5), transform: nil)
+                wave.strokeColor = color.cgColor
+                wave.fillColor = nil
                 wave.opacity = 0
             }
         }
@@ -209,7 +212,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         (toolbarArea(of: toolbar).contains(p) ? NSCursor.arrow : canvasView.cursor(at: inCanvas)).set()
     }
 
-    /// クリックした場所から広がって消える波紋。線を描くクリックはタップが横取りするので、タップからも呼ぶ
+    /// クリックした場所から広がって消える効果（波紋か、はじける線）。線を描くクリックはタップが横取りするので、タップからも呼ぶ
     private func showRipple(at location: NSPoint? = nil) {
         let p = location ?? NSEvent.mouseLocation
         let isOverToolbar = toolbar.map { $0.isVisible && toolbarArea(of: $0).contains(p) } ?? false
@@ -219,8 +222,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ripple.orderFrontRegardless()
         let grow = CABasicAnimation(keyPath: "transform.scale")
         (grow.fromValue, grow.toValue) = (0.3, 1)
-        let fade = CABasicAnimation(keyPath: "opacity")
-        (fade.fromValue, fade.toValue) = (1, 0)
+        // はじける線は、広がる途中まではっきり見せてから消す。波紋は初めから薄れていく
+        let fade = CAKeyframeAnimation(keyPath: "opacity")
+        (fade.values, fade.keyTimes) = ([1, store.config.cursorHighlight.clickEffect == .burst ? 1 : 0.5, 0], [0, 0.5, 1])
         let group = CAAnimationGroup()
         group.animations = [grow, fade]
         group.duration = 0.45

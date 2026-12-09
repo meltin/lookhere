@@ -88,7 +88,13 @@ struct SettingsView: View {
                 }
             }
             Section {
-                Toggle("クリックした場所に波紋を出す", isOn: $store.config.cursorHighlight.clickRipple)
+                Toggle("クリックした場所に効果を出す", isOn: $store.config.cursorHighlight.clickRipple)
+                Picker("効果", selection: $store.config.cursorHighlight.clickEffect) {
+                    Text("波紋").tag(Config.CursorHighlight.ClickEffect.ripple)
+                    Text("はじける線").tag(Config.CursorHighlight.ClickEffect.burst)
+                }
+                .pickerStyle(.segmented)
+                .disabled(!store.config.cursorHighlight.clickRipple)
             } footer: {
                 Text("カーソル強調を出していなくても働きます。色と大きさは、カーソル強調と同じです。")
             }
