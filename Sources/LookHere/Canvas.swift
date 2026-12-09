@@ -340,10 +340,13 @@ final class CanvasView: NSView, NSTextFieldDelegate {
                     // 反対の角を軸に、つまみの動きに合わせて伸び縮みさせる（幅や高さのない線は、その向きには伸ばさない）
                     var sx = corner.x == anchor.x ? 1 : (point.x - anchor.x) / (corner.x - anchor.x)
                     var sy = corner.y == anchor.y ? 1 : (point.y - anchor.y) / (corner.y - anchor.y)
-                    // Shift を押している間は、縦横の比を保つ。大きく動かしたほうの倍率に揃える
+                    // Shift を押している間は、縦横の比を保つ。マウスの位置を、反対の角からつまみへの対角線に下ろして、
+                    // その長さの比を縦にも横にも使う。縦と横の倍率の大きいほうに揃えると、細長い図形では、
+                    // 短い辺の向きに少し動いただけで全体が何倍にもなる
                     if constrained, corner.x != anchor.x, corner.y != anchor.y {
-                        let scale = max(abs(sx), abs(sy))
-                        (sx, sy) = (sx < 0 ? -scale : scale, sy < 0 ? -scale : scale)
+                        let (dx, dy) = (corner.x - anchor.x, corner.y - anchor.y)
+                        let scale = ((point.x - anchor.x) * dx + (point.y - anchor.y) * dy) / (dx * dx + dy * dy)
+                        (sx, sy) = (scale, scale)
                     }
                     moved.points = moved.points.map { CGPoint(x: anchor.x + ($0.x - anchor.x) * sx, y: anchor.y + ($0.y - anchor.y) * sy) }
                 }

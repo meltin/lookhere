@@ -197,11 +197,18 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
         view.drag(to: CGPoint(x: 140, y: 110))
         view.end()
         #expect(view.strokes[0].points == [CGPoint(x: 20, y: 20), CGPoint(x: 140, y: 110)])
-        // Shift を押している間は、縦横の比（4:3）を保つ
+        // Shift を押している間は、縦横の比（4:3）を保つ。対角線の上まで引けば、ちょうど 2 倍
         view.begin(at: CGPoint(x: 140, y: 110))
-        view.drag(to: CGPoint(x: 260, y: 120), constrained: true)
-        view.end()
+        view.drag(to: CGPoint(x: 260, y: 200), constrained: true)
         #expect(view.strokes[0].points == [CGPoint(x: 20, y: 20), CGPoint(x: 260, y: 200)])
+        // 対角線から外れても、急に大きくならない（縦に 30 動いただけなら、1.12 倍）
+        view.drag(to: CGPoint(x: 140, y: 140), constrained: true)
+        #expect(abs(view.strokes[0].points[1].x - 154.4) < 0.01 && abs(view.strokes[0].points[1].y - 120.8) < 0.01)
+        // 反対の角を越えると、いったん点まで縮んでから、裏返って大きくなる
+        view.drag(to: CGPoint(x: 20, y: 20), constrained: true)
+        #expect(view.strokes[0].points == [CGPoint(x: 20, y: 20), CGPoint(x: 20, y: 20)])
+        view.drag(to: CGPoint(x: 260, y: 200), constrained: true)
+        view.end()
         // 帯の「塗りつぶす」は、選んでいるものに効く
         model.fillsShapes = true
         view.applyOptionsToSelected()
