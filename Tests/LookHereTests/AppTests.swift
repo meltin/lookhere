@@ -197,6 +197,11 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
         view.drag(to: CGPoint(x: 140, y: 110))
         view.end()
         #expect(view.strokes[0].points == [CGPoint(x: 20, y: 20), CGPoint(x: 140, y: 110)])
+        // Shift を押している間は、縦横の比（4:3）を保つ
+        view.begin(at: CGPoint(x: 140, y: 110))
+        view.drag(to: CGPoint(x: 260, y: 120), constrained: true)
+        view.end()
+        #expect(view.strokes[0].points == [CGPoint(x: 20, y: 20), CGPoint(x: 260, y: 200)])
         // 帯の「塗りつぶす」は、選んでいるものに効く
         model.fillsShapes = true
         view.applyOptionsToSelected()

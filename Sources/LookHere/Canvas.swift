@@ -318,7 +318,8 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         redraw()
     }
 
-    /// `constrained` は Shift を押している間。線はまっすぐに、図形は縦横の長さを揃える
+    /// `constrained` は Shift を押している間。線はまっすぐに、図形は縦横の長さを揃える。
+    /// 選んだものの大きさを変えているときは、縦横の比を保つ
     func drag(to point: CGPoint, constrained: Bool = false) {
         if let grab, let index = selected, grab.before.indices.contains(index) {
             let before = grab.before[index]
@@ -337,8 +338,13 @@ final class CanvasView: NSView, NSTextFieldDelegate {
                     moved = rescaled(moved, anchor: anchor, corner: corner, to: point)
                 } else {
                     // 反対の角を軸に、つまみの動きに合わせて伸び縮みさせる（幅や高さのない線は、その向きには伸ばさない）
-                    let sx = corner.x == anchor.x ? 1 : (point.x - anchor.x) / (corner.x - anchor.x)
-                    let sy = corner.y == anchor.y ? 1 : (point.y - anchor.y) / (corner.y - anchor.y)
+                    var sx = corner.x == anchor.x ? 1 : (point.x - anchor.x) / (corner.x - anchor.x)
+                    var sy = corner.y == anchor.y ? 1 : (point.y - anchor.y) / (corner.y - anchor.y)
+                    // Shift を押している間は、縦横の比を保つ。大きく動かしたほうの倍率に揃える
+                    if constrained, corner.x != anchor.x, corner.y != anchor.y {
+                        let scale = max(abs(sx), abs(sy))
+                        (sx, sy) = (sx < 0 ? -scale : scale, sy < 0 ? -scale : scale)
+                    }
                     moved.points = moved.points.map { CGPoint(x: anchor.x + ($0.x - anchor.x) * sx, y: anchor.y + ($0.y - anchor.y) * sy) }
                 }
                 // 回してあるものは、大きさが変わると中心が動き、反対の角が画面の上でずれる。ずれた分だけ戻す
