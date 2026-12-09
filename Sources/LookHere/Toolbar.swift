@@ -304,11 +304,11 @@ struct ToolbarView: View {
                 separator
             }
             // どちらも、押すたびに入れる・切る。入れたときは、帯にその色と種類を出す
-            ToolButton(symbol: "cursorarrow.rays", label: "カーソル強調", isSelected: model.cursorHighlight) {
+            ToolButton(symbol: "dot.circle.and.cursorarrow", label: "カーソル強調", isSelected: model.cursorHighlight) {
                 onCursorHighlight()
                 model.showExtraOptions(.highlight, isOn: model.cursorHighlight)
             }
-            ToolButton(symbol: "cursorarrow.click.2", label: "クリックの効果", isSelected: store.config.cursorHighlight.clickRipple) {
+            ToolButton(symbol: "hand.tap", label: "クリックの効果", isSelected: store.config.cursorHighlight.clickRipple) {
                 store.config.cursorHighlight.clickRipple.toggle()
                 model.showExtraOptions(.click, isOn: store.config.cursorHighlight.clickRipple)
             }
