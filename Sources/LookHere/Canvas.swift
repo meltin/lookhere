@@ -96,16 +96,18 @@ final class CanvasView: NSView, NSTextFieldDelegate {
 
     /// ウィンドウを撮るときのカーソル
     private static let cameraCursor = symbolCursor("camera.fill")
-    // 回すカーソル。向き（15 度刻み）ごとに 1 度だけ作る
+    // 回すカーソル。向き（斜め 4 方向）ごとに 1 度だけ作る
     private static var rotateCursors: [Int: NSCursor] = [:]
 
-    /// 角の外側で、回せることを示すカーソル。両端に矢じりのある弧で、選んだものの中心から見て外へふくらむ向きにする
+    /// 角の外側で、回せることを示すカーソル。両端に矢じりのある弧で、選んだものの中心から見て外へふくらむ向きにする。
+    /// 向きは斜め 45 度の 4 つだけ。マウスが中心のどちら側にあるかで選ぶ
     private func rotateCursor(at point: CGPoint, around stroke: Stroke) -> NSCursor {
         let center = pivot(of: stroke)
-        let step = Int((atan2(point.y - center.y, point.x - center.x) / (.pi / 12)).rounded())
+        let (isRight, isUp) = (point.x >= center.x, point.y >= center.y)
+        let step = isUp ? (isRight ? 1 : 3) : (isRight ? -1 : -3)
         if let cursor = Self.rotateCursors[step] { return cursor }
         let (side, radius, spread) = (CGFloat(26), CGFloat(11), CGFloat.pi * 0.31)
-        let angle = CGFloat(step) * .pi / 12
+        let angle = CGFloat(step) * .pi / 4
         let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { _ in
             let middle = CGPoint(x: side / 2, y: side / 2)
             // 弧の中心を手前へずらして、弧の真ん中が画像の真ん中（指す場所）を通るようにする
