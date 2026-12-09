@@ -1,4 +1,7 @@
-# LookHere
+<div align="center">
+    <img src="./Resources/AppIcon.svg" alt="LookHere のアイコン" width="128" height="128">
+    <h1>LookHere</h1>
+</div>
 
 画面の上に直接描いて、見てほしい場所を示す Mac アプリ。画面共有中に、相手の視線を導くために使う。
 

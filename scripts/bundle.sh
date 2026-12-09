@@ -11,6 +11,15 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks"
 cp "$bin/LookHere" "$app/Contents/MacOS/LookHere"
 cp Info.plist "$app/Contents/Info.plist"
+# アイコン。sips は AppIcon.svg の影（filter）を描けないので、PNG から各サイズを作る
+iconset="$(mktemp -d)/AppIcon.iconset"
+mkdir -p "$iconset"
+for size in 16 32 128 256 512; do
+  sips -z $size $size Resources/AppIcon.png --out "$iconset/icon_${size}x${size}.png" >/dev/null
+  double=$((size * 2))
+  sips -z $double $double Resources/AppIcon.png --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
 # アプリ内の更新に使う Sparkle。ditto はフレームワークの中のシンボリックリンクを保つ。
 # XPC サービスはサンドボックスのアプリ用で、LookHere には要らない
 framework="$app/Contents/Frameworks/Sparkle.framework"
