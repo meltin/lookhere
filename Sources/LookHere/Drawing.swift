@@ -48,7 +48,7 @@ func constrainedPoint(tool: Tool, start: CGPoint, point: CGPoint) -> CGPoint {
     switch tool {
     case .counter, .select, .text, .capture:
         return point
-    case .rectangle, .ellipse, .spotlight, .mosaic:
+    case .rectangle, .filledRectangle, .ellipse, .spotlight, .mosaic:
         let side = max(abs(dx), abs(dy))
         return CGPoint(x: start.x + (dx < 0 ? -side : side), y: start.y + (dy < 0 ? -side : side))
     case .pen, .highlighter, .fading, .arrow:

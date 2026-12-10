@@ -287,7 +287,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             onRedo: { [weak self] in self?.canvasView?.redo() },
             onClearAll: { [weak self] in self?.canvasView?.clearAll() },
             onCaptureScreen: { [weak self] in self?.capture(nil) },
-            onOptionChange: { [weak self] in self?.canvasView?.applyOptionsToSelected() },
             onWidthStep: { [weak self] in self?.canvasView?.resetScaleOfSelected() },
             onClose: { [weak self] in self?.toggleToolbar() }
         ))

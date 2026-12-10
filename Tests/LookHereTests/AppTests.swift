@@ -222,10 +222,6 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
         view.drag(to: CGPoint(x: 265, y: 113))
         #expect(view.strokes[0].points == [CGPoint(x: 20, y: 20), CGPoint(x: 261, y: 110)])
         view.end()
-        // 帯の「塗りつぶす」は、選んでいるものに効く
-        model.fillsShapes = true
-        view.applyOptionsToSelected()
-        #expect(view.strokes[0].isFilled && model.canUndo)
         view.keyDown(with: try key(kVK_Delete))
         #expect(view.strokes.isEmpty)
         _ = window
@@ -384,8 +380,7 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
         let model = ToolbarModel()
         let (view, window) = makeCanvas(store: store, model: model)
         // 横長の塗りつぶした四角（横 40〜160、縦 90〜110）
-        model.select(.rectangle)
-        model.fillsShapes = true
+        model.select(.filledRectangle)
         view.begin(at: CGPoint(x: 40, y: 90))
         view.drag(to: CGPoint(x: 160, y: 110))
         view.end()

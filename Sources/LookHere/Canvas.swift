@@ -184,6 +184,8 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         if model.canUndo == undoStack.isEmpty { model.canUndo = !undoStack.isEmpty }
         if model.canRedo == redoStack.isEmpty { model.canRedo = !redoStack.isEmpty }
         if model.selectedKind != kind { model.selectedKind = kind }
+        let isFilled = selected.map { strokes.indices.contains($0) && strokes[$0].isFilled } ?? false
+        if model.selectedIsFilled != isFilled { model.selectedIsFilled = isFilled }
         let isStretched = selected.map { strokes.indices.contains($0) && strokes[$0].scale != 1 } ?? false
         if model.selectedIsStretched != isStretched { model.selectedIsStretched = isStretched }
     }
@@ -315,9 +317,11 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         let width = config.clampedStrokeWidth * (isHighlighter ? 4.5 : 1)
         // 番号は、いま出ている番号の続きから振る。全消去すると 1 に戻る
         let number = (strokes.map(\.number).max() ?? 0) + 1
-        current = Stroke(tool: model.tool, points: [point], color: color, width: width,
-                         isFilled: model.fillsShapes, number: model.tool == .counter ? number : 0,
-                         startHead: model.arrowStartHead, endHead: model.arrowEndHead)
+        // 塗りつぶした四角は、ツールとして分かれているだけで、描いたものは塗りつぶしの印が付いた四角
+        let isFilled = model.tool == .filledRectangle
+        current = Stroke(tool: isFilled ? .rectangle : model.tool, points: [point], color: color, width: width,
+                         isFilled: isFilled, number: model.tool == .counter ? number : 0,
+                         startHead: config.arrowStartHead, endHead: config.arrowEndHead)
         current?.mosaic = MosaicLook(style: config.mosaicStyle, strength: config.clampedMosaicStrength)
         redraw()
     }
@@ -527,23 +531,19 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     /// 選んだものの色と太さを、帯に映す
     private func adoptStyle(of stroke: Stroke) {
         // 選んだものの見た目は、次に描くものへ引き継がない。選択が外れたら、選ぶ前の設定に戻す
-        let (config, heads, fills) = (store.config, (model.arrowStartHead, model.arrowEndHead), model.fillsShapes)
-        model.keepStyle { [store, model] in
+        let config = store.config
+        model.keepStyle { [store] in
             (store.config.strokeColor, store.config.strokeWidth) = (config.strokeColor, config.strokeWidth)
             (store.config.mosaicStyle, store.config.mosaicStrength) = (config.mosaicStyle, config.mosaicStrength)
-            ((model.arrowStartHead, model.arrowEndHead), model.fillsShapes) = (heads, fills)
+            (store.config.arrowStartHead, store.config.arrowEndHead) = (config.arrowStartHead, config.arrowEndHead)
         }
         isAdoptingStyle = true
         store.config.strokeColor = stroke.color.withAlphaComponent(1).hex
         store.config.strokeWidth = stroke.width / styleScale(stroke)
-        if stroke.tool == .arrow { (model.arrowStartHead, model.arrowEndHead) = (stroke.startHead, stroke.endHead) }
-        if [.rectangle, .ellipse].contains(stroke.tool) { model.fillsShapes = stroke.isFilled }
+        if stroke.tool == .arrow { (store.config.arrowStartHead, store.config.arrowEndHead) = (stroke.startHead, stroke.endHead) }
         if stroke.tool == .mosaic { (store.config.mosaicStyle, store.config.mosaicStrength) = (stroke.mosaic.style, stroke.mosaic.strength) }
         isAdoptingStyle = false
     }
-
-    /// 帯で矢印の両端や塗りつぶしを切り替えたとき
-    func applyOptionsToSelected() { restyleSelected(with: store.config) }
 
     /// 帯で太さの段階を押したとき。引き伸ばしたテキストや番号を、その段階の大きさに戻す。
     /// 今と同じ段階を押したときは設定が変わらず、restyleSelected には届かないので、ここで戻す
@@ -569,14 +569,13 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         // 太さは、スライダーを動かしたときだけ変える。色などを変えただけでは、つまみで広げた大きさを保つ
         // （この時点の store.config は、まだ変わる前の値）
         let width = config.strokeWidth == store.config.strokeWidth ? stroke.width : config.clampedStrokeWidth * styleScale(stroke)
-        let heads = stroke.tool == .arrow ? (model.arrowStartHead, model.arrowEndHead) : (stroke.startHead, stroke.endHead)
-        let isFilled = [.rectangle, .ellipse].contains(stroke.tool) ? model.fillsShapes : stroke.isFilled
+        let heads = stroke.tool == .arrow ? (config.arrowStartHead, config.arrowEndHead) : (stroke.startHead, stroke.endHead)
         let mosaic = stroke.tool == .mosaic ? MosaicLook(style: config.mosaicStyle, strength: config.clampedMosaicStrength) : stroke.mosaic
         guard color.hex != stroke.color.hex || width != stroke.width || heads != (stroke.startHead, stroke.endHead)
-            || isFilled != stroke.isFilled || mosaic != stroke.mosaic else { return }
+            || mosaic != stroke.mosaic else { return }
         // 段階を選び直したら、つまみで引き伸ばした分は戻して、その段階の大きさにそろえる
         if width != stroke.width { stroke.scale = 1 }
-        (stroke.color, stroke.width, stroke.startHead, stroke.endHead, stroke.isFilled, stroke.mosaic) = (color, width, heads.0, heads.1, isFilled, mosaic)
+        (stroke.color, stroke.width, stroke.startHead, stroke.endHead, stroke.mosaic) = (color, width, heads.0, heads.1, mosaic)
         if !isRestyling {
             (undoStack, redoStack, isRestyling) = (undoStack + [strokes], [], true)
         }
@@ -805,7 +804,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             path.close()
             path.lineWidth = 1 // 角を少し丸めるだけの縁
             path.fill()
-        case .rectangle, .ellipse:
+        case .rectangle, .filledRectangle, .ellipse:
             guard let rect = rect(of: stroke) else { return }
             if stroke.tool == .rectangle {
                 path.appendRoundedRect(rect, xRadius: Self.cornerRadius, yRadius: Self.cornerRadius)

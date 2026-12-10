@@ -2,14 +2,14 @@ import Carbon.HIToolbox
 import SwiftUI
 
 enum Tool: String, CaseIterable, Identifiable {
-    case select, pen, highlighter, fading, arrow, rectangle, ellipse, text, counter, mosaic, spotlight, capture
+    case select, pen, highlighter, fading, arrow, rectangle, filledRectangle, ellipse, text, counter, mosaic, spotlight, capture
 
     var id: String { rawValue }
 
     // 手描きの線。ツールバーではボタン 1 つにまとめ、種類は帯で選ぶ
     static let freehand: [Tool] = [.pen, .highlighter, .fading]
     // ツールバーでの並び。組の間に区切り線を入れる（図形／目印）
-    static let groups: [[Tool]] = [[.arrow, .rectangle, .ellipse, .text], [.counter, .mosaic, .spotlight]]
+    static let groups: [[Tool]] = [[.arrow, .rectangle, .filledRectangle, .ellipse, .text], [.counter, .mosaic, .spotlight]]
 
     var symbol: String {
         switch self {
@@ -22,6 +22,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .fading: "scribble.variable"
         case .arrow: "arrow.up.right"
         case .rectangle: "square"
+        case .filledRectangle: "square.fill"
         case .ellipse: "circle"
         case .counter: "1.circle"
         case .spotlight: "rectangle.inset.filled"
@@ -39,6 +40,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .fading: kVK_ANSI_F
         case .arrow: kVK_ANSI_A
         case .rectangle: kVK_ANSI_R
+        case .filledRectangle: kVK_ANSI_B
         case .ellipse: kVK_ANSI_O
         case .counter: kVK_ANSI_N
         case .spotlight: kVK_ANSI_S
@@ -56,6 +58,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .fading: "自動で消える線 (F)"
         case .arrow: "矢印 (A)"
         case .rectangle: "四角 (R)"
+        case .filledRectangle: "塗りつぶした四角 (B)"
         case .ellipse: "楕円 (O)"
         case .counter: "番号 (N)"
         case .spotlight: "スポットライト (S)"
@@ -63,7 +66,7 @@ enum Tool: String, CaseIterable, Identifiable {
     }
 
     /// 始点と終点の 2 点で決まる図形か（そうでなければ、通った点をすべて持つ線か、1 点の目印）
-    var isShape: Bool { [.arrow, .rectangle, .ellipse, .mosaic, .spotlight, .capture].contains(self) }
+    var isShape: Bool { [.arrow, .rectangle, .filledRectangle, .ellipse, .mosaic, .spotlight, .capture].contains(self) }
 }
 
 enum ToolbarEdge: String, CaseIterable, Codable {
@@ -104,11 +107,6 @@ final class ToolbarModel {
         guard let kind = tool == .select ? selectedKind : tool, kind != .spotlight else { return false }
         return tool == .select || showsOptions
     }
-    // 矢印の三角を付ける端
-    var arrowStartHead = false
-    var arrowEndHead = true
-    // 四角と楕円を塗りつぶすか
-    var fillsShapes = false
     // 撮影で、ドラッグした範囲ではなく、クリックしたウィンドウを撮るか
     var capturesWindow = false { didSet { onCaptureChange() } }
     // 描画面の状態の写し。ボタンの見た目に使う
@@ -117,6 +115,8 @@ final class ToolbarModel {
     var selectedKind: Tool?
     // 選んでいるものが、つまみで引き伸ばされているか。5 段階のどの大きさでもないので、帯ではどれも点けない
     var selectedIsStretched = false
+    // 選んでいるものが、塗りつぶした四角か。太さがないので、帯に太さを出さない
+    var selectedIsFilled = false
 
     // 最後に使った手描きの線。ツールバーのペンのボタンは、これを選ぶ
     var lastFreehand: Tool = .pen
@@ -193,7 +193,6 @@ struct ToolbarView: View {
     let onClearAll: () -> Void
     let onCaptureScreen: () -> Void
     /// 矢印の両端や塗りつぶしを切り替えたとき。選んでいるものに反映する
-    let onOptionChange: () -> Void
     let onWidthStep: () -> Void
     let onClose: () -> Void
 
@@ -313,25 +312,17 @@ struct ToolbarView: View {
                 }
             }
             if kind == .arrow {
-                ToolButton(symbol: "arrowtriangle.backward", label: "始点に三角を付ける", isSelected: model.arrowStartHead, size: Self.optionSize) {
-                    model.arrowStartHead.toggle()
-                    onOptionChange()
+                ToolButton(symbol: "arrowtriangle.backward", label: "始点に三角を付ける", isSelected: store.config.arrowStartHead, size: Self.optionSize) {
+                    store.config.arrowStartHead.toggle()
                 }
-                ToolButton(symbol: "arrowtriangle.forward", label: "終点に三角を付ける", isSelected: model.arrowEndHead, size: Self.optionSize) {
-                    model.arrowEndHead.toggle()
-                    onOptionChange()
+                ToolButton(symbol: "arrowtriangle.forward", label: "終点に三角を付ける", isSelected: store.config.arrowEndHead, size: Self.optionSize) {
+                    store.config.arrowEndHead.toggle()
                 }
             }
-            if kind == .rectangle || kind == .ellipse {
-                ToolButton(symbol: "square.fill", label: "塗りつぶす", isSelected: model.fillsShapes, size: Self.optionSize) {
-                    model.fillsShapes.toggle()
-                    onOptionChange()
-                }
-            }
-            // 塗りつぶした四角と楕円は、太さを変えても見た目が変わらないので出さない
-            if !(model.fillsShapes && (kind == .rectangle || kind == .ellipse)) {
+            // 塗りつぶした四角は、太さを変えても見た目が変わらないので出さない
+            if kind != .filledRectangle, !(model.tool == .select && model.selectedIsFilled) {
                 // ツールごとのボタンがあるときは、太さとの間を区切る
-                if Tool.freehand.contains(model.tool) || [.arrow, .rectangle, .ellipse].contains(kind) { separator }
+                if Tool.freehand.contains(model.tool) || kind == .arrow { separator }
                 sizeSteps(Config.strokeWidths, \.strokeWidth, label: kind == .text ? "文字の大きさ" : "太さ", isText: kind == .text,
                           isCustom: model.tool == .select && model.selectedIsStretched, onPick: onWidthStep)
             }

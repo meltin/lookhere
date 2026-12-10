@@ -9,6 +9,7 @@ import Testing
     // 5 段階にない値は、いちばん近い段階として読む
     #expect(config.cursorHighlight.size == 96 && config.strokeWidth == 4)
     #expect(config.cursorHighlight.enabled == Config().cursorHighlight.enabled)
+    #expect(!config.arrowStartHead && config.arrowEndHead)
     #expect(config.cursorHighlight.style == .ring && !config.cursorHighlight.clickRipple && config.cursorHighlight.clickEffect == .ripple)
     #expect(config.strokeColor == Config().strokeColor)
     // 効果の色がない設定では、カーソル強調の色を引き継ぐ

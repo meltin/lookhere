@@ -14,6 +14,9 @@ struct Config: Codable, Equatable {
     /// 次に描くぼかしの見た目（blur はぼかし、pixel はモザイク）と強さ
     var mosaicStyle = MosaicStyle.blur
     var mosaicStrength = 8.0
+    /// 次に描く矢印の、三角を付ける端
+    var arrowStartHead = false
+    var arrowEndHead = true
 
     enum MosaicStyle: String, Codable {
         case blur, pixel
@@ -72,6 +75,8 @@ struct Config: Codable, Equatable {
         defaultTool = try values.decodeIfPresent(String.self, forKey: .defaultTool) ?? defaults.defaultTool
         mosaicStyle = try values.decodeIfPresent(MosaicStyle.self, forKey: .mosaicStyle) ?? defaults.mosaicStyle
         mosaicStrength = try values.decodeIfPresent(Double.self, forKey: .mosaicStrength) ?? defaults.mosaicStrength
+        arrowStartHead = try values.decodeIfPresent(Bool.self, forKey: .arrowStartHead) ?? defaults.arrowStartHead
+        arrowEndHead = try values.decodeIfPresent(Bool.self, forKey: .arrowEndHead) ?? defaults.arrowEndHead
     }
 
     // 帯と設定画面で選べる 5 段階。設定の値は、必ずこのどれかにする（読み込むときに、いちばん近い段階へ寄せる）
