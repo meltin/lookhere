@@ -129,7 +129,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 wave.opacity = 0
             }
         }
-        // ツールバーのボタンで切り替えた状態を、関係ない設定の変更で戻さない
         if old?.cursorHighlight.enabled != config.cursorHighlight.enabled {
             setCursorHighlight(config.cursorHighlight.enabled)
         }
@@ -278,7 +277,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.contentView = ToolbarHostingView(rootView: ToolbarView(
             store: store,
             model: model,
-            onCursorHighlight: { [weak self] in self?.setCursorHighlight(self?.model.cursorHighlight == false) },
+            // 設定にも書く。次に起動したときも、最後に押した状態で始まる（クリックの効果と同じ）
+            onCursorHighlight: { [weak self] in
+                guard let self else { return }
+                store.config.cursorHighlight.enabled = !model.cursorHighlight
+                setCursorHighlight(store.config.cursorHighlight.enabled)
+            },
             onUndo: { [weak self] in self?.canvasView?.undo() },
             onRedo: { [weak self] in self?.canvasView?.redo() },
             onClearAll: { [weak self] in self?.canvasView?.clearAll() },

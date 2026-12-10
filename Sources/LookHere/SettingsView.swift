@@ -89,7 +89,7 @@ struct SettingsView: View {
             }
         case .cursor:
             Section {
-                Toggle("LookHere を起動したときから出す", isOn: $store.config.cursorHighlight.enabled)
+                Toggle("カーソル強調を出す", isOn: $store.config.cursorHighlight.enabled)
                 Picker("形", selection: $store.config.cursorHighlight.style) {
                     Text("輪").tag(Config.CursorHighlight.Style.ring)
                     Text("線だけ").tag(Config.CursorHighlight.Style.outline)
