@@ -794,7 +794,8 @@ final class CanvasView: NSView, NSTextFieldDelegate {
 
     private func opacity(of stroke: Stroke, now: Date) -> Double {
         guard stroke.fades, let finishedAt = stroke.finishedAt else { return 1 }
-        return fadeOpacity(age: now.timeIntervalSince(finishedAt))
+        // 手で書かれた値を信用せず、段階に寄せてから使う
+        return fadeOpacity(age: now.timeIntervalSince(finishedAt), hold: Config.nearestStep(to: store.config.fadeSeconds, in: Config.fadeSecondsSteps))
     }
 
     private func rect(of stroke: Stroke) -> NSRect? {

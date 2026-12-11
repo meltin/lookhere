@@ -76,6 +76,8 @@ struct SettingsView: View {
                 steps("太さ", Config.strokeWidths, ["極細", "細", "中", "太", "極太"], $store.config.strokeWidth)
                 ColorPicker("蛍光ペンの色", selection: color(\.highlighterColor), supportsOpacity: false)
                 Toggle("描いたものを数秒で消す", isOn: $store.config.fadesDrawings)
+                steps("消えるまで", Config.fadeSecondsSteps, Config.fadeSecondsSteps.map { "\(Int($0)) 秒" }, $store.config.fadeSeconds)
+                    .disabled(!store.config.fadesDrawings)
             }
         case .cursor:
             Section {

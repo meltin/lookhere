@@ -93,9 +93,9 @@ func distance(from point: CGPoint, toPolyline points: [CGPoint]) -> CGFloat {
     }.min() ?? hypot(point.x - first.x, point.y - first.y)
 }
 
-/// 自動で消えるものの不透明度。描き終えて 3 秒はそのまま、そこから 0.5 秒で消える
-func fadeOpacity(age: TimeInterval) -> Double {
-    max(0, min(1, (3.5 - age) / 0.5))
+/// 自動で消えるものの不透明度。描き終えて hold 秒はそのまま、そこから 0.5 秒で消える
+func fadeOpacity(age: TimeInterval, hold: TimeInterval) -> Double {
+    max(0, min(1, (hold + 0.5 - age) / 0.5))
 }
 
 /// 指示棒の絵（Resources/hand_glove.png。tinyhand のもの）の中の場所。画像の幅と高さに対する割合で、縦は上から測る。

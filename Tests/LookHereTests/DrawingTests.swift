@@ -40,11 +40,13 @@ import Testing
 }
 
 @Test func fadeOpacityHoldsThenFadesToZero() {
-    #expect(fadeOpacity(age: 0) == 1)
-    #expect(fadeOpacity(age: 3) == 1)
-    #expect(abs(fadeOpacity(age: 3.25) - 0.5) < 1e-9)
-    #expect(fadeOpacity(age: 3.5) == 0)
-    #expect(fadeOpacity(age: 10) == 0)
+    #expect(fadeOpacity(age: 0, hold: 3) == 1)
+    #expect(fadeOpacity(age: 3, hold: 3) == 1)
+    #expect(abs(fadeOpacity(age: 3.25, hold: 3) - 0.5) < 1e-9)
+    #expect(fadeOpacity(age: 3.5, hold: 3) == 0)
+    #expect(fadeOpacity(age: 10, hold: 3) == 0)
+    // 秒数を延ばすと、その分だけ長く残る
+    #expect(fadeOpacity(age: 10, hold: 10) == 1)
 }
 
 @Test func stickPutsTheFingertipOnTheCursor() {
