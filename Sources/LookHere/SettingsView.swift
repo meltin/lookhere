@@ -183,10 +183,9 @@ struct SettingsView: View {
         stopRecording()
         (recording, store.isRecordingShortcut) = (id, true)
         // キーは記録に使い、ほかへは渡さない。別の場所を押したら、記録をやめる。
-        // 記録中に出し入れのキーでツールバーを出したときは、キーが描画面へ行くので、そこでもやめる
-        let window = NSApp.keyWindow
+        // 記録中に出し入れのキーでツールバーを出したときは、キーが描画面（パネル）へ行くので、そこでもやめる
         recordMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { event in
-            guard event.type == .keyDown, event.window === window else {
+            guard event.type == .keyDown, !(event.window is NSPanel) else {
                 stopRecording()
                 return event
             }
