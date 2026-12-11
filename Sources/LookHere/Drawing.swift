@@ -106,10 +106,15 @@ enum StickArt {
     static let tipX: CGFloat = 0.4614, rodX: CGFloat = 0.5132
 }
 
-/// 指示棒の置き方。棒の根元を、指す場所の右下、画面の下の外に置き、そこを軸に回して、指先をちょうど tip に合わせる。
+/// 指示棒の根元が落ち着く、横の位置。指す場所より右。根元は遅れてここへ寄るので、動かすと棒が振れる
+func stickGripTarget(tipX: CGFloat, width: CGFloat) -> CGFloat {
+    min(max(tipX + 0.3 * width, 0.15 * width), 1.05 * width)
+}
+
+/// 指示棒の置き方。棒の根元（画面の下の外。横の位置は gripX）を軸に回して、指先をちょうど tip に合わせる。
 /// 棒は根元から手首までの長さに伸ばす。手は伸ばさない
-func stickPose(tip: CGPoint, in size: CGSize, handLength: CGFloat) -> (grip: CGPoint, rotation: CGFloat, rodLength: CGFloat, width: CGFloat) {
-    let grip = CGPoint(x: min(max(tip.x + 0.3 * size.width, 0.15 * size.width), 1.05 * size.width), y: -0.12 * size.height)
+func stickPose(tip: CGPoint, gripX: CGFloat, in size: CGSize, handLength: CGFloat) -> (grip: CGPoint, rotation: CGFloat, rodLength: CGFloat, width: CGFloat) {
+    let grip = CGPoint(x: gripX, y: -0.12 * size.height)
     let width = handLength / (StickArt.wrist - StickArt.tip) * StickArt.aspect
     // 指先は棒の軸から少し横にずれている。その分だけ傾けて、指先を合わせる
     let offset = (StickArt.tipX - StickArt.rodX) * width

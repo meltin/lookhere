@@ -51,7 +51,8 @@ import Testing
     let size = CGSize(width: 1440, height: 900)
     // 右下の隅だけは、根元が近すぎて手が収まらないので、指先が行き過ぎる（tinyhand も同じ）
     for tip in [CGPoint(x: 700, y: 450), CGPoint(x: 5, y: 890), CGPoint(x: 1430, y: 300), CGPoint(x: 700, y: 0)] {
-        let pose = stickPose(tip: tip, in: size, handLength: 144)
+        // 根元が遅れて、落ち着く場所からずれていても、指先は合う
+        let pose = stickPose(tip: tip, gripX: stickGripTarget(tipX: tip.x, width: size.width) - 200, in: size, handLength: 144)
         // 根元から見た指先（棒の軸からのずれ、棒と手の長さ）を回すと、指す場所に来る
         let x = (StickArt.tipX - StickArt.rodX) * pose.width, y = pose.rodLength + 144
         let reached = CGPoint(x: pose.grip.x + x * cos(pose.rotation) - y * sin(pose.rotation), y: pose.grip.y + x * sin(pose.rotation) + y * cos(pose.rotation))

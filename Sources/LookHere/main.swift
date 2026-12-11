@@ -34,6 +34,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let stickGroup = CALayer()
     private let stickRod = CALayer()
     private let stickHand = CALayer()
+    private var stickTip = NSPoint.zero
+    private var stickGripX: CGFloat?
+    private var stickTimer: Timer?
+    private var cursorHides = 0
+    private var lastCursorHide = Date.distantPast
     private var toolbar: NSPanel?
     private var canvas: CanvasPanel?
     private var canvasView: CanvasView?
@@ -269,14 +274,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let isOverToolbar = toolbar.map { $0.isVisible && toolbarArea(of: $0).contains(p) } ?? false
         ring.alphaValue = isOverToolbar ? 0 : 1
         ring.setFrameOrigin(NSPoint(x: p.x - ring.frame.width / 2, y: p.y - ring.frame.height / 2))
-        // 指示棒は、カーソルのある画面いっぱいの窓の中で、棒を回して伸ばす
         // apply の途中では store.config がまだ古いので、applied を読む
+        let highlight = applied?.cursorHighlight
+        // レーザーの間は、矢印カーソルを隠す。ツールバーの上では、ボタンを押せるように出す
+        hideCursor(highlight?.enabled == true && highlight?.style == .laser && !isOverToolbar)
+        stick?.alphaValue = isOverToolbar ? 0 : 1
+        stickTip = p
+        poseStick(follows: false)
+    }
+
+    /// 矢印カーソルを隠す・戻す。ほかのアプリや Dock が出し直すことがあるので、動かしている間は 1 秒おきに隠し直す。
+    /// 隠した回数だけ戻さないと出てこないので、数えておく。アプリが終われば、macOS が元に戻す
+    private func hideCursor(_ hides: Bool) {
+        if hides {
+            guard cursorHides == 0 || Date().timeIntervalSince(lastCursorHide) > 1 else { return }
+            CGDisplayHideCursor(CGMainDisplayID())
+            cursorHides += 1
+            lastCursorHide = Date()
+        } else {
+            (0..<cursorHides).forEach { _ in CGDisplayShowCursor(CGMainDisplayID()) }
+            cursorHides = 0
+        }
+    }
+
+    /// 指示棒を、カーソルのある画面いっぱいの窓の中で、回して伸ばす。指先はいつもカーソルに合わせ、
+    /// 根元は遅れて付いてくる（tinyhand と同じ）。根元が落ち着くまでの間だけ、タイマーで寄せていく
+    private func poseStick(follows: Bool) {
         guard let config = applied, config.cursorHighlight.style == .stick, let stick,
-              let screen = NSScreen.screens.first(where: { $0.frame.contains(p) }) else { return }
-        stick.alphaValue = isOverToolbar ? 0 : 1
-        if stick.frame != screen.frame { stick.setFrame(screen.frame, display: false) }
+              let screen = NSScreen.screens.first(where: { $0.frame.contains(stickTip) }) else {
+            // 形を替えたら、追いかけるのもやめる
+            stickTimer?.invalidate()
+            stickTimer = nil
+            return
+        }
+        if stick.frame != screen.frame {
+            stick.setFrame(screen.frame, display: false)
+            stickGripX = nil
+        }
+        let tip = CGPoint(x: stickTip.x - screen.frame.minX, y: stickTip.y - screen.frame.minY)
+        let target = stickGripTarget(tipX: tip.x, width: screen.frame.width)
+        // 1/60 秒ごとに、残りの 15% ずつ寄せる（0.1 秒ほどで追いつく）
+        let gripX = stickGripX.map { follows ? $0 + (target - $0) * 0.15 : $0 } ?? target
+        stickGripX = gripX
+        if abs(target - gripX) <= 0.5 {
+            stickTimer?.invalidate()
+            stickTimer = nil
+        } else if stickTimer == nil {
+            let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.poseStick(follows: true) }
+            }
+            // メニューを開いている間やドラッグ中も止めない
+            RunLoop.main.add(timer, forMode: .common)
+            stickTimer = timer
+        }
         let hand = config.clampedRingSize * 2
-        let pose = stickPose(tip: CGPoint(x: p.x - screen.frame.minX, y: p.y - screen.frame.minY), in: screen.frame.size, handLength: hand)
+        let pose = stickPose(tip: tip, gripX: gripX, in: screen.frame.size, handLength: hand)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         stickRod.frame = CGRect(x: 0, y: 0, width: pose.width, height: pose.rodLength)
@@ -784,7 +836,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func setCursorHighlight(_ isOn: Bool) {
         model.cursorHighlight = isOn
         let isStick = applied?.cursorHighlight.style == .stick
-        if isOn { moveRing() }
+        moveRing()
         for (window, shows) in [(ring, isOn && !isStick), (stick, isOn && isStick)] {
             if shows { window?.orderFrontRegardless() } else { window?.orderOut(nil) }
         }
