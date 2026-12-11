@@ -270,11 +270,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ring.alphaValue = isOverToolbar ? 0 : 1
         ring.setFrameOrigin(NSPoint(x: p.x - ring.frame.width / 2, y: p.y - ring.frame.height / 2))
         // 指示棒は、カーソルのある画面いっぱいの窓の中で、棒を回して伸ばす
-        guard store.config.cursorHighlight.style == .stick, let stick,
+        // apply の途中では store.config がまだ古いので、applied を読む
+        guard let config = applied, config.cursorHighlight.style == .stick, let stick,
               let screen = NSScreen.screens.first(where: { $0.frame.contains(p) }) else { return }
         stick.alphaValue = isOverToolbar ? 0 : 1
         if stick.frame != screen.frame { stick.setFrame(screen.frame, display: false) }
-        let hand = store.config.clampedRingSize * 2
+        let hand = config.clampedRingSize * 2
         let pose = stickPose(tip: CGPoint(x: p.x - screen.frame.minX, y: p.y - screen.frame.minY), in: screen.frame.size, handLength: hand)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -292,7 +293,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let window = makeRing()
         guard let layer = window.contentView?.layer else { return window }
         layer.borderWidth = 0
-        let image = Bundle.main.url(forResource: "hand_glove", withExtension: "png").flatMap { NSImage(contentsOf: $0) }
+        let image = Bundle.main.url(forResource: "hand_glove", withExtension: "png").flatMap { NSImage(contentsOf: $0) }?
+            .cgImage(forProposedRect: nil, context: nil, hints: nil)
         // 棒の軸の根元を、回す中心にする
         stickGroup.anchorPoint = CGPoint(x: StickArt.rodX, y: 0)
         // contentsRect は下から測る
@@ -781,7 +783,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func setCursorHighlight(_ isOn: Bool) {
         model.cursorHighlight = isOn
-        let isStick = store.config.cursorHighlight.style == .stick
+        let isStick = applied?.cursorHighlight.style == .stick
         if isOn { moveRing() }
         for (window, shows) in [(ring, isOn && !isStick), (stick, isOn && isStick)] {
             if shows { window?.orderFrontRegardless() } else { window?.orderOut(nil) }
