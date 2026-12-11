@@ -30,6 +30,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let wave = CAShapeLayer()
     private let laser = CAShapeLayer()
     private let laserCore = CAShapeLayer()
+    private var stick: NSWindow?
+    private let stickGroup = CALayer()
+    private let stickRod = CALayer()
+    private let stickHand = CALayer()
     private var toolbar: NSPanel?
     private var canvas: CanvasPanel?
     private var canvasView: CanvasView?
@@ -57,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         _ = CGSSetConnectionProperty(_CGSDefaultConnection(), _CGSDefaultConnection(), "SetsCursorInBackground" as CFString, kCFBooleanTrue)
         ring = makeRing()
         ripple = makeRing()
+        stick = makeStick()
         toolbar = makeToolbar()
         canvas = makeCanvas()
         statusItem = makeStatusItem()
@@ -110,7 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             case .ring: (4, 0.2)
             case .outline: (4, 0)
             case .disc: (0, 0.4)
-            case .laser: (0, 0)
+            case .laser, .stick: (0, 0)
             }
             layer.borderWidth = border
             layer.backgroundColor = color.withAlphaComponent(fill).cgColor
@@ -147,7 +152,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 wave.opacity = 0
             }
         }
-        if old?.cursorHighlight.enabled != config.cursorHighlight.enabled {
+        // 指示棒は別の窓に描くので、形を替えたときも、出す窓を選び直す
+        if old?.cursorHighlight.enabled != config.cursorHighlight.enabled || old?.cursorHighlight.style != config.cursorHighlight.style {
             setCursorHighlight(config.cursorHighlight.enabled)
         }
         if old?.toolbarEdge != config.toolbarEdge {
@@ -263,6 +269,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let isOverToolbar = toolbar.map { $0.isVisible && toolbarArea(of: $0).contains(p) } ?? false
         ring.alphaValue = isOverToolbar ? 0 : 1
         ring.setFrameOrigin(NSPoint(x: p.x - ring.frame.width / 2, y: p.y - ring.frame.height / 2))
+        // 指示棒は、カーソルのある画面いっぱいの窓の中で、棒を回して伸ばす
+        guard store.config.cursorHighlight.style == .stick, let stick,
+              let screen = NSScreen.screens.first(where: { $0.frame.contains(p) }) else { return }
+        stick.alphaValue = isOverToolbar ? 0 : 1
+        if stick.frame != screen.frame { stick.setFrame(screen.frame, display: false) }
+        let hand = store.config.clampedRingSize * 2
+        let pose = stickPose(tip: CGPoint(x: p.x - screen.frame.minX, y: p.y - screen.frame.minY), in: screen.frame.size, handLength: hand)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        stickRod.frame = CGRect(x: 0, y: 0, width: pose.width, height: pose.rodLength)
+        stickHand.frame = CGRect(x: 0, y: pose.rodLength, width: pose.width, height: hand)
+        stickGroup.bounds = CGRect(x: 0, y: 0, width: pose.width, height: pose.rodLength + hand)
+        stickGroup.position = pose.grip
+        stickGroup.transform = CATransform3DMakeRotation(pose.rotation, 0, 0, 1)
+        CATransaction.commit()
+    }
+
+    // 指示棒: 1 枚の絵を、手と棒に切り分けて重ねる。棒だけを伸ばすので、手の形は変わらない。
+    // 絵は .app の中にある（scripts/bundle.sh が入れる）。swift run では見つからず、何も出ない
+    private func makeStick() -> NSWindow {
+        let window = makeRing()
+        guard let layer = window.contentView?.layer else { return window }
+        layer.borderWidth = 0
+        let image = Bundle.main.url(forResource: "hand_glove", withExtension: "png").flatMap { NSImage(contentsOf: $0) }
+        // 棒の軸の根元を、回す中心にする
+        stickGroup.anchorPoint = CGPoint(x: StickArt.rodX, y: 0)
+        // contentsRect は下から測る
+        stickRod.contentsRect = CGRect(x: 0, y: 1 - StickArt.rodEnd, width: 1, height: StickArt.rodEnd - StickArt.wrist)
+        stickHand.contentsRect = CGRect(x: 0, y: 1 - StickArt.wrist, width: 1, height: StickArt.wrist - StickArt.tip)
+        [stickRod, stickHand].forEach {
+            $0.contents = image
+            $0.contentsGravity = .resize
+            ($0.shadowOpacity, $0.shadowRadius, $0.shadowOffset) = (0.26, 6, CGSize(width: 4, height: -6))
+            stickGroup.addSublayer($0)
+        }
+        layer.addSublayer(stickGroup)
+        return window
     }
 
     // カーソル強調: マウス操作を下に通す小さな窓をカーソルに追従させる。色と大きさは apply で入れる
@@ -527,7 +570,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let toolbarArea = toolbarArea(of: toolbar)
             // 更新の案内など、自分のほかの窓の上も素通しにする（押せなくならないように）
             let isOnOtherWindow = NSApp.windows.contains {
-                $0.isVisible && $0 !== canvas && $0 !== ring && $0 !== toolbar && $0.frame.contains(point)
+                $0.isVisible && !$0.ignoresMouseEvents && $0 !== toolbar && $0.frame.contains(point)
             }
             // CleanShot X の範囲選択など、ほかのアプリが描画面より手前に出した窓の上も素通しにする
             let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
@@ -738,11 +781,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func setCursorHighlight(_ isOn: Bool) {
         model.cursorHighlight = isOn
-        if isOn {
-            moveRing()
-            ring?.orderFrontRegardless()
-        } else {
-            ring?.orderOut(nil)
+        let isStick = store.config.cursorHighlight.style == .stick
+        if isOn { moveRing() }
+        for (window, shows) in [(ring, isOn && !isStick), (stick, isOn && isStick)] {
+            if shows { window?.orderFrontRegardless() } else { window?.orderOut(nil) }
         }
     }
 

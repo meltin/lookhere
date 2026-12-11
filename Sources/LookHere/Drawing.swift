@@ -95,3 +95,25 @@ func distance(from point: CGPoint, toPolyline points: [CGPoint]) -> CGFloat {
 func fadeOpacity(age: TimeInterval) -> Double {
     max(0, min(1, (2.0 - age) / 0.5))
 }
+
+/// 指示棒の絵（Resources/hand_glove.png。tinyhand のもの）の中の場所。画像の幅と高さに対する割合で、縦は上から測る。
+/// tinyhand は読み込むたびに測るが、絵は 1 枚だけなので、測った値を書いておく
+enum StickArt {
+    static let aspect: CGFloat = 1024.0 / 1536
+    // 指先、手首（手と棒の境目）、棒の端
+    static let tip: CGFloat = 0.0944, wrist: CGFloat = 0.4518, rodEnd: CGFloat = 0.9525
+    // 指先と棒の、横の位置
+    static let tipX: CGFloat = 0.4614, rodX: CGFloat = 0.5132
+}
+
+/// 指示棒の置き方。棒の根元を、指す場所の右下、画面の下の外に置き、そこを軸に回して、指先をちょうど tip に合わせる。
+/// 棒は根元から手首までの長さに伸ばす。手は伸ばさない
+func stickPose(tip: CGPoint, in size: CGSize, handLength: CGFloat) -> (grip: CGPoint, rotation: CGFloat, rodLength: CGFloat, width: CGFloat) {
+    let grip = CGPoint(x: min(max(tip.x + 0.3 * size.width, 0.15 * size.width), 1.05 * size.width), y: -0.12 * size.height)
+    let width = handLength / (StickArt.wrist - StickArt.tip) * StickArt.aspect
+    // 指先は棒の軸から少し横にずれている。その分だけ傾けて、指先を合わせる
+    let offset = (StickArt.tipX - StickArt.rodX) * width
+    let dx = tip.x - grip.x, dy = tip.y - grip.y
+    let rodLength = max(0.05 * size.height, sqrt(max(0, dx * dx + dy * dy - offset * offset)) - handLength)
+    return (grip, atan2(dy, dx) - atan2(rodLength + handLength, offset), rodLength, width)
+}

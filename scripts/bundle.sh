@@ -26,6 +26,8 @@ framework="$app/Contents/Frameworks/Sparkle.framework"
 ditto "$bin/Sparkle.framework" "$framework"
 rm -rf "$framework/XPCServices" "$framework/Versions/B/XPCServices"
 cp .build/checkouts/Sparkle/LICENSE "$app/Contents/Resources/Sparkle-LICENSE.txt"
+# 指示棒の絵（tinyhand のもの）と、そのライセンス
+cp Resources/hand_glove.png Resources/tinyhand-LICENSE.txt "$app/Contents/Resources/"
 
 # scripts/create-signing-certificate.sh の証明書がキーチェーンにあればそれで署名する。
 # 同じ証明書で署名したビルドは macOS から同じアプリに見えるので、アクセシビリティの許可が残る。

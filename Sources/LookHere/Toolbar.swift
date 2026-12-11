@@ -299,6 +299,7 @@ struct ToolbarView: View {
                 ToolButton(symbol: "circle", label: "線だけ", isSelected: style == .outline, size: Self.optionSize) { store.config.cursorHighlight.style = .outline }
                 ToolButton(symbol: "circle.fill", label: "円", isSelected: style == .disc, size: Self.optionSize) { store.config.cursorHighlight.style = .disc }
                 ToolButton(symbol: "laser.burst", label: "レーザー", isSelected: style == .laser, size: Self.optionSize) { store.config.cursorHighlight.style = .laser }
+                ToolButton(symbol: "hand.point.up", label: "指示棒", isSelected: style == .stick, size: Self.optionSize) { store.config.cursorHighlight.style = .stick }
                 separator
                 sizeSteps(Config.highlightSizes, \.cursorHighlight.size, label: "大きさ")
             } else if model.extraOptions == .click {

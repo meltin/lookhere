@@ -84,6 +84,7 @@ struct SettingsView: View {
                     Text("線だけ").tag(Config.CursorHighlight.Style.outline)
                     Text("円").tag(Config.CursorHighlight.Style.disc)
                     Text("レーザー").tag(Config.CursorHighlight.Style.laser)
+                    Text("指示棒").tag(Config.CursorHighlight.Style.stick)
                 }
                 .pickerStyle(.segmented)
                 ColorPicker("色", selection: color(\.cursorHighlight.color), supportsOpacity: false)
