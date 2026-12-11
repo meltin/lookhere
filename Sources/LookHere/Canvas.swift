@@ -262,6 +262,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         case .undo: undo()
         case .redo: redo()
         case .clearAll: clearAll()
+        case .autoFade: store.config.fadesDrawings.toggle()
         // 設定に書けば、バーのボタンを押したときと同じ道で出る・消える。帯もボタンと同じに出す・戻す
         case .cursorHighlight:
             store.config.cursorHighlight.enabled.toggle()
@@ -344,6 +345,8 @@ final class CanvasView: NSView, NSTextFieldDelegate {
                          isFilled: isFilled, number: model.tool == .counter ? number : 0,
                          startHead: config.arrowStartHead, endHead: config.arrowEndHead)
         current?.mosaic = MosaicLook(style: config.mosaicStyle, strength: config.clampedMosaicStrength)
+        // ぼかしは隠すためのものなので、勝手に消さない。スポットライトも残す
+        current?.fades = config.fadesDrawings && ![.mosaic, .spotlight].contains(model.tool)
         redraw()
     }
 
@@ -454,7 +457,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     private func hitIndex(at point: CGPoint) -> Int? {
         let isImplicit = model.tool != .select || model.returnTool != nil
         return strokes.indices.reversed().first {
-            !(isImplicit && [.spotlight, .mosaic, .fading].contains(strokes[$0].tool)) && hit(strokes[$0], at: point)
+            !(isImplicit && ([.spotlight, .mosaic].contains(strokes[$0].tool) || strokes[$0].fades)) && hit(strokes[$0], at: point)
         }
     }
 
@@ -462,7 +465,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         let point = local(point, in: stroke)
         let reach = max(stroke.width / 2, 8)
         return switch stroke.tool {
-        case .pen, .highlighter, .fading, .arrow:
+        case .pen, .highlighter, .arrow:
             distance(from: point, toPolyline: stroke.points) <= reach
         case .rectangle where !stroke.isFilled, .ellipse where !stroke.isFilled:
             // 枠だけの図形は、線の上だけ当てる。内側は空いているので、そこには描き足せる
@@ -662,6 +665,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         // 入力欄の文字は、枠の左上から少し内側に描かれる
         let size = attributed(stroke, alpha: 1).size()
         var placed = stroke
+        placed.fades = store.config.fadesDrawings
         placed.points = [CGPoint(x: field.frame.minX + 2, y: field.frame.maxY - size.height)]
         field.removeFromSuperview()
         window?.makeFirstResponder(self)
@@ -789,7 +793,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     }
 
     private func opacity(of stroke: Stroke, now: Date) -> Double {
-        guard stroke.tool == .fading, let finishedAt = stroke.finishedAt else { return 1 }
+        guard stroke.fades, let finishedAt = stroke.finishedAt else { return 1 }
         return fadeOpacity(age: now.timeIntervalSince(finishedAt))
     }
 
@@ -808,13 +812,15 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         turned?.saveGState()
         defer { turned?.restoreGState() }
         turned?.concatenate(turn)
-        stroke.color.withAlphaComponent(stroke.color.alphaComponent * opacity(of: stroke, now: now)).set()
+        // 番号の白い数字やテキストも一緒に薄くなるよう、描く面ごと薄くする
+        turned?.setAlpha(opacity(of: stroke, now: now))
+        stroke.color.set()
         let path = NSBezierPath()
         path.lineWidth = stroke.width
         path.lineCapStyle = .round
         path.lineJoinStyle = .round
         switch stroke.tool {
-        case .pen, .highlighter, .fading:
+        case .pen, .highlighter:
             path.move(to: first)
             stroke.points.forEach { path.line(to: $0) } // 1点だけでも点として描かれる
         case .arrow:
@@ -889,7 +895,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
 
     // 消えかけの線がある間だけ、約 30fps で描き直す。消えきった線は捨てる
     private func scheduleFadeTickIfNeeded() {
-        guard !isFadeTickScheduled, strokes.contains(where: { $0.tool == .fading }) else { return }
+        guard !isFadeTickScheduled, strokes.contains(where: \.fades) else { return }
         isFadeTickScheduled = true
         Task {
             try? await Task.sleep(for: .milliseconds(33))

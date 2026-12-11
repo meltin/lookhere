@@ -27,6 +27,7 @@ import Testing
     config.defaultTool = "select"
     config.mosaicStyle = .pixel
     config.mosaicStrength = 12
+    config.fadesDrawings = true
     config.cursorHighlight.clickRipple = true
     config.cursorHighlight.clickEffect = .burst
     config.cursorHighlight.clickColor = "#00FF00"

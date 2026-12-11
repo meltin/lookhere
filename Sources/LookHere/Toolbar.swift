@@ -2,12 +2,12 @@ import Carbon.HIToolbox
 import SwiftUI
 
 enum Tool: String, CaseIterable, Identifiable {
-    case select, pen, highlighter, fading, arrow, rectangle, filledRectangle, ellipse, text, counter, mosaic, spotlight, capture
+    case select, pen, highlighter, arrow, rectangle, filledRectangle, ellipse, text, counter, mosaic, spotlight, capture
 
     var id: String { rawValue }
 
     // 手描きの線。ツールバーではボタン 1 つにまとめ、種類は帯で選ぶ
-    static let freehand: [Tool] = [.pen, .highlighter, .fading]
+    static let freehand: [Tool] = [.pen, .highlighter]
     // ツールバーでの並び。組の間に区切り線を入れる（図形／目印）
     static let groups: [[Tool]] = [[.arrow, .rectangle, .filledRectangle, .ellipse, .text], [.counter, .mosaic, .spotlight]]
 
@@ -19,7 +19,6 @@ enum Tool: String, CaseIterable, Identifiable {
         case .mosaic: "checkerboard.rectangle"
         case .pen: "pencil"
         case .highlighter: "highlighter"
-        case .fading: "scribble.variable"
         case .arrow: "arrow.up.right"
         case .rectangle: "square"
         case .filledRectangle: "square.fill"
@@ -37,7 +36,6 @@ enum Tool: String, CaseIterable, Identifiable {
         case .mosaic: "ぼかし"
         case .pen: "ペン"
         case .highlighter: "蛍光ペン"
-        case .fading: "自動で消える線"
         case .arrow: "矢印"
         case .rectangle: "四角"
         case .filledRectangle: "塗りつぶした四角"
@@ -56,7 +54,6 @@ enum Tool: String, CaseIterable, Identifiable {
         case .mosaic: "m"
         case .pen: "p"
         case .highlighter: "h"
-        case .fading: "f"
         case .arrow: "a"
         case .rectangle: "r"
         case .filledRectangle: "b"
@@ -396,6 +393,8 @@ struct ToolbarView: View {
             separator
             ToolButton(symbol: "arrow.uturn.backward", label: store.config.label(for: .undo), isEnabled: model.canUndo, action: onUndo)
             ToolButton(symbol: "arrow.uturn.forward", label: store.config.label(for: .redo), isEnabled: model.canRedo, action: onRedo)
+            // 入れている間に描いたものは、数秒で消える
+            ToolButton(symbol: "timer", label: store.config.label(for: .autoFade), isSelected: store.config.fadesDrawings) { store.config.fadesDrawings.toggle() }
             ToolButton(symbol: "trash", label: store.config.label(for: .clearAll), action: onClearAll)
             separator
             ToolButton(symbol: "xmark", label: "閉じる (Esc)", action: onClose)

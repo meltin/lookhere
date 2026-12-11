@@ -17,6 +17,8 @@ struct Config: Codable, Equatable {
     /// 次に描く矢印の、三角を付ける端
     var arrowStartHead = false
     var arrowEndHead = true
+    /// 描いたものを、数秒で自動で消す。入れている間に描いたものだけが消える
+    var fadesDrawings = false
     /// 既定から替えたショートカット。操作の名前（Command.id）→ "p" や "cmd+shift+z"。空の文字は、割り当てなし
     var shortcuts: [String: String] = [:]
 
@@ -79,6 +81,7 @@ struct Config: Codable, Equatable {
         mosaicStrength = try values.decodeIfPresent(Double.self, forKey: .mosaicStrength) ?? defaults.mosaicStrength
         arrowStartHead = try values.decodeIfPresent(Bool.self, forKey: .arrowStartHead) ?? defaults.arrowStartHead
         arrowEndHead = try values.decodeIfPresent(Bool.self, forKey: .arrowEndHead) ?? defaults.arrowEndHead
+        fadesDrawings = try values.decodeIfPresent(Bool.self, forKey: .fadesDrawings) ?? defaults.fadesDrawings
         shortcuts = try values.decodeIfPresent([String: String].self, forKey: .shortcuts) ?? defaults.shortcuts
     }
 
@@ -98,9 +101,9 @@ struct Config: Codable, Equatable {
 
 /// ツールバーを出している間に、ショートカットで呼べる操作
 enum Command: Hashable {
-    case tool(Tool), cursorHighlight, clickEffect, undo, redo, clearAll
+    case tool(Tool), cursorHighlight, clickEffect, undo, redo, autoFade, clearAll
 
-    static let all: [Command] = Tool.allCases.map(Command.tool) + [.cursorHighlight, .clickEffect, .undo, .redo, .clearAll]
+    static let all: [Command] = Tool.allCases.map(Command.tool) + [.cursorHighlight, .clickEffect, .undo, .redo, .autoFade, .clearAll]
 
     /// 設定ファイルでの名前
     var id: String {
@@ -110,6 +113,7 @@ enum Command: Hashable {
         case .clickEffect: "clickEffect"
         case .undo: "undo"
         case .redo: "redo"
+        case .autoFade: "autoFade"
         case .clearAll: "clearAll"
         }
     }
@@ -121,6 +125,7 @@ enum Command: Hashable {
         case .clickEffect: "クリックの効果"
         case .undo: "取り消す"
         case .redo: "やり直す"
+        case .autoFade: "描いたものを自動で消す"
         case .clearAll: "全消去"
         }
     }
@@ -130,6 +135,7 @@ enum Command: Hashable {
         case .tool(let tool): tool.defaultShortcut
         case .undo: "cmd+z"
         case .redo: "shift+cmd+z"
+        case .autoFade: "f"
         case .cursorHighlight, .clickEffect, .clearAll: ""
         }
     }

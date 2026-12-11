@@ -497,3 +497,26 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
         _ = window
     }
 }
+
+@MainActor @Test func autoFadeIsDecidedWhenDrawnAndSkipsMosaic() async throws {
+    let store = SettingsStore(url: FileManager.default.temporaryDirectory.appending(path: "lh-\(UUID().uuidString)/config.json"))
+    let model = ToolbarModel()
+    let (view, window) = makeCanvas(store: store, model: model)
+    // 重ねて描くと、描く代わりに下のものを掴むので、場所をずらす
+    func draw(_ tool: Tool, at x: CGFloat) {
+        model.select(tool)
+        view.begin(at: CGPoint(x: x, y: 20))
+        view.drag(to: CGPoint(x: x + 30, y: 80), constrained: false)
+        view.end()
+    }
+    draw(.pen, at: 10)
+    // F で入れると、そのあと描いたものだけが消える。ぼかしは消さない
+    view.keyDown(with: try key(kVK_ANSI_F))
+    #expect(store.config.fadesDrawings)
+    draw(.arrow, at: 70)
+    draw(.mosaic, at: 130)
+    // 切っても、もう描いたものは変わらない
+    store.config.fadesDrawings = false
+    #expect(view.strokes.map(\.fades) == [false, true, false])
+    _ = window
+}

@@ -75,6 +75,7 @@ struct SettingsView: View {
                 ColorPicker("ペンと図形の色", selection: color(\.strokeColor), supportsOpacity: false)
                 steps("太さ", Config.strokeWidths, ["極細", "細", "中", "太", "極太"], $store.config.strokeWidth)
                 ColorPicker("蛍光ペンの色", selection: color(\.highlighterColor), supportsOpacity: false)
+                Toggle("描いたものを数秒で消す", isOn: $store.config.fadesDrawings)
             }
         case .cursor:
             Section {

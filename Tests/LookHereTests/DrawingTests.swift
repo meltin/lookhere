@@ -41,9 +41,9 @@ import Testing
 
 @Test func fadeOpacityHoldsThenFadesToZero() {
     #expect(fadeOpacity(age: 0) == 1)
-    #expect(fadeOpacity(age: 1.5) == 1)
-    #expect(abs(fadeOpacity(age: 1.75) - 0.5) < 1e-9)
-    #expect(fadeOpacity(age: 2) == 0)
+    #expect(fadeOpacity(age: 3) == 1)
+    #expect(abs(fadeOpacity(age: 3.25) - 0.5) < 1e-9)
+    #expect(fadeOpacity(age: 3.5) == 0)
     #expect(fadeOpacity(age: 10) == 0)
 }
 

@@ -21,8 +21,10 @@ struct Stroke {
     var scale: CGFloat = 1
     // 選択ツールで回した角度（ラジアン、反時計回り）。囲む四角の中心で回す。points は回す前のまま持つ
     var rotation: CGFloat = 0
-    // 描き終えた時刻。自動で消える線は、ここからの経過で薄くなる
+    // 描き終えた時刻。自動で消えるものは、ここからの経過で薄くなる
     var finishedAt: Date?
+    // 自動で消えるか。描いたときの設定で決まり、あとで設定を変えても変わらない
+    var fades = false
 }
 
 /// ぼかしの見た目（ぼかし・モザイク）と強さ（pt）。同じ組み合わせのぼかしは、同じ画像から切り抜く
@@ -51,7 +53,7 @@ func constrainedPoint(tool: Tool, start: CGPoint, point: CGPoint) -> CGPoint {
     case .rectangle, .filledRectangle, .ellipse, .spotlight, .mosaic:
         let side = max(abs(dx), abs(dy))
         return CGPoint(x: start.x + (dx < 0 ? -side : side), y: start.y + (dy < 0 ? -side : side))
-    case .pen, .highlighter, .fading, .arrow:
+    case .pen, .highlighter, .arrow:
         let step = CGFloat.pi / 12
         let angle = (atan2(dy, dx) / step).rounded() * step
         let length = hypot(dx, dy)
@@ -91,9 +93,9 @@ func distance(from point: CGPoint, toPolyline points: [CGPoint]) -> CGFloat {
     }.min() ?? hypot(point.x - first.x, point.y - first.y)
 }
 
-/// 自動で消える線の不透明度。描き終えて 1.5 秒はそのまま、そこから 0.5 秒で消える
+/// 自動で消えるものの不透明度。描き終えて 3 秒はそのまま、そこから 0.5 秒で消える
 func fadeOpacity(age: TimeInterval) -> Double {
-    max(0, min(1, (2.0 - age) / 0.5))
+    max(0, min(1, (3.5 - age) / 0.5))
 }
 
 /// 指示棒の絵（Resources/hand_glove.png。tinyhand のもの）の中の場所。画像の幅と高さに対する割合で、縦は上から測る。

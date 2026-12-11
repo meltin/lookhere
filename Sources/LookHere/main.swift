@@ -45,6 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var settingsWindow: NSWindow?
     private var statusItem: NSStatusItem?
     private var edgeMenu: NSMenu?
+    private var fadeMenuItem: NSMenuItem?
     private var mouseMonitors: [Any?] = []
     private var hotKeyRef: EventHotKeyRef?
     private var tap: CFMachPort?
@@ -161,6 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if old?.cursorHighlight.enabled != config.cursorHighlight.enabled || old?.cursorHighlight.style != config.cursorHighlight.style {
             setCursorHighlight(config.cursorHighlight.enabled)
         }
+        fadeMenuItem?.state = config.fadesDrawings ? .on : .off
         if old?.toolbarEdge != config.toolbarEdge {
             edgeMenu?.items.forEach { $0.state = ($0.representedObject as? String) == config.toolbarEdge.rawValue ? .on : .off }
             // SwiftUI が縦横を組み替えたあとの大きさで置き直す
@@ -478,6 +480,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         menu.addItem(withTitle: "ツールバーの位置", action: nil, keyEquivalent: "").submenu = edges
         edgeMenu = edges
+        menu.addItem(.separator())
+        let fade = menu.addItem(withTitle: "描いたものを自動で消す", action: #selector(toggleAutoFade), keyEquivalent: "")
+        fade.target = self
+        fadeMenuItem = fade
+        menu.addItem(withTitle: "全消去", action: #selector(clearAll), keyEquivalent: "").target = self
+        menu.addItem(.separator())
         menu.addItem(withTitle: "設定…", action: #selector(openSettings), keyEquivalent: ",").target = self
         menu.addItem(withTitle: "アップデートを確認…", action: #selector(checkForUpdates), keyEquivalent: "").target = self
         menu.addItem(.separator())
@@ -485,6 +493,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         item.menu = menu
         return item
     }
+
+    @objc func toggleAutoFade() { store.config.fadesDrawings.toggle() }
+
+    @objc func clearAll() { canvasView?.clearAll() }
 
     @objc func selectEdge(_ sender: NSMenuItem) {
         guard let edge = (sender.representedObject as? String).flatMap(ToolbarEdge.init) else { return }
