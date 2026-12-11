@@ -29,39 +29,40 @@ enum Tool: String, CaseIterable, Identifiable {
         }
     }
 
-    var keyCode: Int {
+    var name: String {
         switch self {
-        case .select: kVK_ANSI_V
-        case .capture: kVK_ANSI_C
-        case .text: kVK_ANSI_T
-        case .mosaic: kVK_ANSI_M
-        case .pen: kVK_ANSI_P
-        case .highlighter: kVK_ANSI_H
-        case .fading: kVK_ANSI_F
-        case .arrow: kVK_ANSI_A
-        case .rectangle: kVK_ANSI_R
-        case .filledRectangle: kVK_ANSI_B
-        case .ellipse: kVK_ANSI_O
-        case .counter: kVK_ANSI_N
-        case .spotlight: kVK_ANSI_S
+        case .select: "選択"
+        case .capture: "撮影して保存"
+        case .text: "テキスト"
+        case .mosaic: "ぼかし"
+        case .pen: "ペン"
+        case .highlighter: "蛍光ペン"
+        case .fading: "自動で消える線"
+        case .arrow: "矢印"
+        case .rectangle: "四角"
+        case .filledRectangle: "塗りつぶした四角"
+        case .ellipse: "楕円"
+        case .counter: "番号"
+        case .spotlight: "スポットライト"
         }
     }
 
-    var label: String {
+    /// 既定のショートカット。設定で替えられる
+    var defaultShortcut: String {
         switch self {
-        case .select: "選択 (V)"
-        case .capture: "撮影して保存 (C)"
-        case .text: "テキスト (T)"
-        case .mosaic: "ぼかし (M)"
-        case .pen: "ペン (P)"
-        case .highlighter: "蛍光ペン (H)"
-        case .fading: "自動で消える線 (F)"
-        case .arrow: "矢印 (A)"
-        case .rectangle: "四角 (R)"
-        case .filledRectangle: "塗りつぶした四角 (B)"
-        case .ellipse: "楕円 (O)"
-        case .counter: "番号 (N)"
-        case .spotlight: "スポットライト (S)"
+        case .select: "v"
+        case .capture: "c"
+        case .text: "t"
+        case .mosaic: "m"
+        case .pen: "p"
+        case .highlighter: "h"
+        case .fading: "f"
+        case .arrow: "a"
+        case .rectangle: "r"
+        case .filledRectangle: "b"
+        case .ellipse: "o"
+        case .counter: "n"
+        case .spotlight: "s"
         }
     }
 
@@ -308,7 +309,7 @@ struct ToolbarView: View {
             } else {
             if Tool.freehand.contains(model.tool) {
                 ForEach(Tool.freehand) { kind in
-                    ToolButton(symbol: kind.symbol, label: kind.label, isSelected: model.tool == kind, size: Self.optionSize) { model.select(kind) }
+                    ToolButton(symbol: kind.symbol, label: store.config.label(for: .tool(kind)), isSelected: model.tool == kind, size: Self.optionSize) { model.select(kind) }
                 }
             }
             if kind == .arrow {
@@ -366,34 +367,34 @@ struct ToolbarView: View {
     private var bar: some View {
         let layout = isVertical ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
         return layout {
-            ToolButton(symbol: Tool.select.symbol, label: Tool.select.label, isSelected: model.tool == .select) { model.pick(.select) }
+            ToolButton(symbol: Tool.select.symbol, label: store.config.label(for: .tool(.select)), isSelected: model.tool == .select) { model.pick(.select) }
             separator
-            ToolButton(symbol: model.lastFreehand.symbol, label: model.lastFreehand.label,
+            ToolButton(symbol: model.lastFreehand.symbol, label: store.config.label(for: .tool(model.lastFreehand)),
                        isSelected: Tool.freehand.contains(model.tool)) { model.pick(model.lastFreehand) }
             separator
             ForEach(Tool.groups, id: \.self) { group in
                 ForEach(group) { tool in
-                    ToolButton(symbol: tool.symbol, label: tool.label, isSelected: model.tool == tool) { model.pick(tool) }
+                    ToolButton(symbol: tool.symbol, label: store.config.label(for: .tool(tool)), isSelected: model.tool == tool) { model.pick(tool) }
                 }
                 separator
             }
             // どちらも、押すたびに入れる・切る。入れたときは、帯にその色と種類を出す。
             // 入れてあって帯が出ていないときは、まず帯を出す
-            ToolButton(symbol: "dot.circle.and.cursorarrow", label: "カーソル強調", isSelected: model.cursorHighlight) {
+            ToolButton(symbol: "dot.circle.and.cursorarrow", label: store.config.label(for: .cursorHighlight), isSelected: model.cursorHighlight) {
                 if model.revealsExtraOptions(.highlight, isOn: model.cursorHighlight) { return }
                 onCursorHighlight()
                 model.showExtraOptions(.highlight, isOn: model.cursorHighlight)
             }
-            ToolButton(symbol: "hand.tap", label: "クリックの効果", isSelected: store.config.cursorHighlight.clickRipple) {
+            ToolButton(symbol: "hand.tap", label: store.config.label(for: .clickEffect), isSelected: store.config.cursorHighlight.clickRipple) {
                 if model.revealsExtraOptions(.click, isOn: store.config.cursorHighlight.clickRipple) { return }
                 store.config.cursorHighlight.clickRipple.toggle()
                 model.showExtraOptions(.click, isOn: store.config.cursorHighlight.clickRipple)
             }
-            ToolButton(symbol: Tool.capture.symbol, label: Tool.capture.label, isSelected: model.tool == .capture) { model.pick(.capture) }
+            ToolButton(symbol: Tool.capture.symbol, label: store.config.label(for: .tool(.capture)), isSelected: model.tool == .capture) { model.pick(.capture) }
             separator
-            ToolButton(symbol: "arrow.uturn.backward", label: "取り消す (⌘Z)", isEnabled: model.canUndo, action: onUndo)
-            ToolButton(symbol: "arrow.uturn.forward", label: "やり直す (⇧⌘Z)", isEnabled: model.canRedo, action: onRedo)
-            ToolButton(symbol: "trash", label: "全消去", action: onClearAll)
+            ToolButton(symbol: "arrow.uturn.backward", label: store.config.label(for: .undo), isEnabled: model.canUndo, action: onUndo)
+            ToolButton(symbol: "arrow.uturn.forward", label: store.config.label(for: .redo), isEnabled: model.canRedo, action: onRedo)
+            ToolButton(symbol: "trash", label: store.config.label(for: .clearAll), action: onClearAll)
             separator
             ToolButton(symbol: "xmark", label: "閉じる (Esc)", action: onClose)
         }

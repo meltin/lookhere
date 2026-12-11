@@ -240,12 +240,28 @@ private func key(_ keyCode: Int, modifiers: NSEvent.ModifierFlags = []) throws -
         var closed = 0
         let (view, window) = makeCanvas(store: store, model: model, onClose: { closed += 1 })
         for tool in Tool.allCases {
-            view.keyDown(with: try key(tool.keyCode))
+            view.keyDown(with: try key(try #require(hotkeyKeys[tool.defaultShortcut])))
             #expect(model.tool == tool)
         }
         view.keyDown(with: try key(kVK_ANSI_P))
         view.keyDown(with: try key(kVK_ANSI_A, modifiers: .command)) // ⌘A では切り替えない
         #expect(model.tool == .pen)
+        // 設定で替えたキーが効き、元のキーは効かなくなる。修飾キーまで同じときだけ当たる
+        store.config.shortcuts = ["arrow": "option+a", "clickEffect": "k"]
+        view.keyDown(with: try key(kVK_ANSI_A))
+        #expect(model.tool == .pen)
+        view.keyDown(with: try key(kVK_ANSI_A, modifiers: .option))
+        #expect(model.tool == .arrow)
+        // キーで入れると帯が出て、切るとツールの帯に戻る（ボタンと同じ）
+        view.keyDown(with: try key(kVK_ANSI_K))
+        #expect(store.config.cursorHighlight.clickRipple && model.extraOptions == .click)
+        view.keyDown(with: try key(kVK_ANSI_K))
+        #expect(!store.config.cursorHighlight.clickRipple && model.extraOptions == nil)
+        // ⌘ 付きは performKeyEquivalent に来る。替えたあとの ⌘Z は、もう取り消しではない
+        #expect(view.performKeyEquivalent(with: try key(kVK_ANSI_Z, modifiers: .command)))
+        store.config.shortcuts["undo"] = "ctrl+u"
+        #expect(!view.performKeyEquivalent(with: try key(kVK_ANSI_Z, modifiers: .command)))
+        #expect(view.performKeyEquivalent(with: try key(kVK_ANSI_U, modifiers: .control)))
         view.keyDown(with: try key(kVK_Escape))
         #expect(closed == 1)
         _ = window

@@ -8,6 +8,8 @@ final class SettingsStore: ObservableObject {
     @Published var config = Config()
     /// ファイルを読めない、書けないときの説明。設定画面に出す
     @Published var fileError: String?
+    /// 設定の画面で、ショートカットにするキーを待っている間。その間の Esc は、窓を閉じずに記録をやめる
+    var isRecordingShortcut = false
 
     let url: URL
     private var directorySource: DispatchSourceFileSystemObject?

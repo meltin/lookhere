@@ -226,30 +226,50 @@ final class CanvasView: NSView, NSTextFieldDelegate {
 
     // MARK: キー
 
-    // ⌘, で設定、⌘Z で取り消し、⇧⌘Z でやり直し。⌘ 付きのキーは keyDown より先にここへ来る
+    // ⌘ や ⌃ 付きのキーは keyDown より先にここへ来る。⌘, の設定だけは替えられない
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         // 文字を打っている間の ⌘Z などは、入力欄に任せる
         guard textField == nil else { return super.performKeyEquivalent(with: event) }
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
-        switch (modifiers, Int(event.keyCode)) {
-        case (.command, kVK_ANSI_Comma): onSettings()
-        case (.command, kVK_ANSI_Z): undo()
-        case ([.command, .shift], kVK_ANSI_Z): redo()
-        default: return super.performKeyEquivalent(with: event)
+        if modifiers == .command, Int(event.keyCode) == kVK_ANSI_Comma {
+            onSettings()
+            return true
         }
+        guard !modifiers.isDisjoint(with: [.command, .control]), perform(event) else { return super.performKeyEquivalent(with: event) }
         return true
     }
 
     // 文字ではなく keyCode で見る。日本語入力がオンでも同じキーで効く
     override func keyDown(with event: NSEvent) {
-        guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return }
         let code = Int(event.keyCode)
-        if code == kVK_Escape {
+        let isPlain = event.modifierFlags.intersection([.command, .control, .option]).isEmpty
+        if isPlain, code == kVK_Escape {
             onClose()
-        } else if code == kVK_Delete || code == kVK_ForwardDelete, let index = selected {
+        } else if isPlain, code == kVK_Delete || code == kVK_ForwardDelete, let index = selected {
             selected = nil
             commit(strokes.enumerated().filter { $0.offset != index }.map(\.element))
-        } else if let tool = Tool.allCases.first(where: { $0.keyCode == code }) {
+        } else {
+            _ = perform(event)
+        }
+    }
+
+    /// 設定のショートカットに当たれば、その操作をする。修飾キーまで同じものだけが当たる
+    private func perform(_ event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        guard let shortcut = shortcutText(keyCode: Int(event.keyCode), modifiers: modifiers),
+              let command = store.config.command(for: shortcut) else { return false }
+        switch command {
+        case .undo: undo()
+        case .redo: redo()
+        case .clearAll: clearAll()
+        // 設定に書けば、バーのボタンを押したときと同じ道で出る・消える。帯もボタンと同じに出す・戻す
+        case .cursorHighlight:
+            store.config.cursorHighlight.enabled.toggle()
+            model.showExtraOptions(.highlight, isOn: store.config.cursorHighlight.enabled)
+        case .clickEffect:
+            store.config.cursorHighlight.clickRipple.toggle()
+            model.showExtraOptions(.click, isOn: store.config.cursorHighlight.clickRipple)
+        case .tool(let tool):
             if tool != .select { selected = nil }
             // 撮影のキーをもう一度押すと、バーのボタンと同じく、撮るのをやめて前のツールに戻る
             if tool == .capture, model.tool == .capture { model.pick(tool) } else { model.select(tool) }
@@ -258,6 +278,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             // マウスを動かす前から、選んだツールのカーソルにする
             if let window { cursor(at: convert(window.mouseLocationOutsideOfEventStream, from: nil)).set() }
         }
+        return true
     }
 
     // MARK: マウス

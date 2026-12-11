@@ -17,6 +17,8 @@ struct Config: Codable, Equatable {
     /// 次に描く矢印の、三角を付ける端
     var arrowStartHead = false
     var arrowEndHead = true
+    /// 既定から替えたショートカット。操作の名前（Command.id）→ "p" や "cmd+shift+z"。空の文字は、割り当てなし
+    var shortcuts: [String: String] = [:]
 
     enum MosaicStyle: String, Codable {
         case blur, pixel
@@ -77,6 +79,7 @@ struct Config: Codable, Equatable {
         mosaicStrength = try values.decodeIfPresent(Double.self, forKey: .mosaicStrength) ?? defaults.mosaicStrength
         arrowStartHead = try values.decodeIfPresent(Bool.self, forKey: .arrowStartHead) ?? defaults.arrowStartHead
         arrowEndHead = try values.decodeIfPresent(Bool.self, forKey: .arrowEndHead) ?? defaults.arrowEndHead
+        shortcuts = try values.decodeIfPresent([String: String].self, forKey: .shortcuts) ?? defaults.shortcuts
     }
 
     // 帯と設定画面で選べる 5 段階。設定の値は、必ずこのどれかにする（読み込むときに、いちばん近い段階へ寄せる）
@@ -91,6 +94,80 @@ struct Config: Codable, Equatable {
     var clampedMosaicStrength: CGFloat { min(max(mosaicStrength, 1), 20) }
     var clampedRingSize: CGFloat { min(max(cursorHighlight.size, 32), 200) }
     var clampedClickSize: CGFloat { min(max(cursorHighlight.clickSize, 32), 200) }
+}
+
+/// ツールバーを出している間に、ショートカットで呼べる操作
+enum Command: Hashable {
+    case tool(Tool), cursorHighlight, clickEffect, undo, redo, clearAll
+
+    static let all: [Command] = Tool.allCases.map(Command.tool) + [.cursorHighlight, .clickEffect, .undo, .redo, .clearAll]
+
+    /// 設定ファイルでの名前
+    var id: String {
+        switch self {
+        case .tool(let tool): tool.rawValue
+        case .cursorHighlight: "cursorHighlight"
+        case .clickEffect: "clickEffect"
+        case .undo: "undo"
+        case .redo: "redo"
+        case .clearAll: "clearAll"
+        }
+    }
+
+    var name: String {
+        switch self {
+        case .tool(let tool): tool.name
+        case .cursorHighlight: "カーソル強調"
+        case .clickEffect: "クリックの効果"
+        case .undo: "取り消す"
+        case .redo: "やり直す"
+        case .clearAll: "全消去"
+        }
+    }
+
+    var defaultShortcut: String {
+        switch self {
+        case .tool(let tool): tool.defaultShortcut
+        case .undo: "cmd+z"
+        case .redo: "shift+cmd+z"
+        case .cursorHighlight, .clickEffect, .clearAll: ""
+        }
+    }
+}
+
+extension Config {
+    /// 設定の画面で「出し入れ」を指す名前。これだけは、ほかのアプリを使っている間も効く
+    static let toggleID = "toggle"
+
+    /// いま効いているショートカット。なければ空の文字。読めない書き方は既定に戻す
+    func shortcut(for command: Command) -> String {
+        guard let written = shortcuts[command.id] else { return command.defaultShortcut }
+        return written.isEmpty ? "" : normalizedShortcut(written) ?? command.defaultShortcut
+    }
+
+    /// 押されたキーに当たる操作。手で書いた設定で重なっていたら、並びの先にあるほう
+    func command(for shortcut: String) -> Command? {
+        Command.all.first { self.shortcut(for: $0) == shortcut }
+    }
+
+    /// ボタンに乗せたときの説明。「ペン (P)」
+    func label(for command: Command) -> String {
+        let keys = shortcutSymbols(shortcut(for: command)).joined()
+        return keys.isEmpty ? command.name : "\(command.name) (\(keys))"
+    }
+
+    /// そのショートカットを割り当てられない理由。割り当てられるなら nil
+    func problem(assigning shortcut: String, to id: String) -> String? {
+        let keys = shortcutSymbols(shortcut).joined()
+        if ["cmd+q", "cmd+w"].contains(shortcut) { return "\(keys) は LookHere が使っています。" }
+        // Shift だけでは、ほかのアプリで大文字を打てなくなる
+        if id == Self.toggleID, !["ctrl+", "option+", "cmd+"].contains(where: shortcut.contains) { return "出し入れには、⌃ ⌥ ⌘ のどれかを付けます。" }
+        if id != Self.toggleID, normalizedShortcut(hotkey) == shortcut { return "\(keys) は「出し入れ」に使っています。" }
+        if let other = Command.all.first(where: { $0.id != id && self.shortcut(for: $0) == shortcut }) {
+            return "\(keys) は「\(other.name)」に使っています。"
+        }
+        return nil
+    }
 }
 
 extension NSColor {
@@ -114,7 +191,7 @@ private let hotkeyModifiers: [String: Int] = [
     "opt": optionKey, "option": optionKey, "alt": optionKey, "shift": shiftKey,
 ]
 
-private let hotkeyKeys: [String: Int] = [
+let hotkeyKeys: [String: Int] = [
     "a": kVK_ANSI_A, "b": kVK_ANSI_B, "c": kVK_ANSI_C, "d": kVK_ANSI_D, "e": kVK_ANSI_E, "f": kVK_ANSI_F,
     "g": kVK_ANSI_G, "h": kVK_ANSI_H, "i": kVK_ANSI_I, "j": kVK_ANSI_J, "k": kVK_ANSI_K, "l": kVK_ANSI_L,
     "m": kVK_ANSI_M, "n": kVK_ANSI_N, "o": kVK_ANSI_O, "p": kVK_ANSI_P, "q": kVK_ANSI_Q, "r": kVK_ANSI_R,
@@ -124,6 +201,35 @@ private let hotkeyKeys: [String: Int] = [
     "5": kVK_ANSI_5, "6": kVK_ANSI_6, "7": kVK_ANSI_7, "8": kVK_ANSI_8, "9": kVK_ANSI_9,
     "tab": kVK_Tab, "space": kVK_Space,
 ]
+
+private let shortcutModifiers: [(name: String, flag: NSEvent.ModifierFlags, carbon: Int, symbol: String)] = [
+    ("ctrl", .control, controlKey, "⌃"), ("option", .option, optionKey, "⌥"), ("shift", .shift, shiftKey, "⇧"), ("cmd", .command, cmdKey, "⌘"),
+]
+
+/// 押されたキーを "shift+cmd+z" の形にする。修飾キーの並びは決まっているので、文字のまま比べられる。
+/// 書き表せないキー（矢印、記号、F キー）は nil
+func shortcutText(keyCode: Int, modifiers: NSEvent.ModifierFlags) -> String? {
+    guard let key = hotkeyKeys.first(where: { $0.value == keyCode })?.key else { return nil }
+    return (shortcutModifiers.filter { modifiers.contains($0.flag) }.map(\.name) + [key]).joined(separator: "+")
+}
+
+/// 手で書かれたショートカットを、shortcutText と同じ形にそろえる。修飾キーはなくてもよい。読めなければ nil
+func normalizedShortcut(_ text: String) -> String? {
+    let parts = text.lowercased().split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces) }
+    guard let keyName = parts.last, let keyCode = hotkeyKeys[keyName] else { return nil }
+    let carbon = parts.dropLast().compactMap { hotkeyModifiers[$0] }
+    guard carbon.count == parts.count - 1 else { return nil }
+    let bits = carbon.reduce(0, |)
+    let flags = shortcutModifiers.filter { bits & $0.carbon != 0 }.reduce(into: NSEvent.ModifierFlags()) { $0.insert($1.flag) }
+    return shortcutText(keyCode: keyCode, modifiers: flags)
+}
+
+/// 画面に出す形。"shift+cmd+z" → ["⇧", "⌘", "Z"]
+func shortcutSymbols(_ shortcut: String) -> [String] {
+    shortcut.split(separator: "+").map { part in
+        shortcutModifiers.first { $0.name == part }?.symbol ?? ["tab": "⇥", "space": "Space"][String(part)] ?? part.uppercased()
+    }
+}
 
 /// "option+tab" のような書き方を Carbon のキーコードと修飾キーにする。
 /// 修飾キーが1つもないものは、普段の入力を奪うので受け付けない

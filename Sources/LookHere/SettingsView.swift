@@ -1,10 +1,10 @@
+import Carbon.HIToolbox
 import ServiceManagement
 import SwiftUI
 
 struct SettingsView: View {
     @ObservedObject var store: SettingsStore
     let onCheckForUpdates: () -> Void
-    @State private var hotkeyDraft = ""
     // ログイン時に起動するかは macOS が持つ。設定ファイルには書かない（別の Mac に持っていく値ではないため）
     @State private var launchesAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
@@ -13,7 +13,7 @@ struct SettingsView: View {
 
     // 左の一覧で切り替えるページ
     private enum Page: String, CaseIterable, Identifiable {
-        case general = "一般", drawing = "描画", cursor = "カーソル強調", about = "情報"
+        case general = "一般", drawing = "描画", cursor = "カーソル強調", shortcuts = "ショートカット", about = "情報"
 
         var id: String { rawValue }
         var symbol: String {
@@ -21,6 +21,7 @@ struct SettingsView: View {
             case .general: "gearshape"
             case .drawing: "pencil.tip"
             case .cursor: "cursorarrow.rays"
+            case .shortcuts: "keyboard"
             case .about: "info.circle"
             }
         }
@@ -37,8 +38,8 @@ struct SettingsView: View {
         }
         // ページを替えても窓の大きさは変えない
         .frame(width: 640, height: 380)
-        .onAppear { hotkeyDraft = store.config.hotkey }
-        .onChange(of: store.config.hotkey) { _, new in hotkeyDraft = new }
+        .onChange(of: page) { stopRecording() }
+        .onDisappear { stopRecording() }
     }
 
     @ViewBuilder private var content: some View {
@@ -65,21 +66,9 @@ struct SettingsView: View {
                 .pickerStyle(.segmented)
                 Picker("最初に選ぶツール", selection: $store.config.defaultTool) {
                     ForEach(Tool.allCases.filter { $0 != .capture }) { tool in
-                        Text(tool.label.components(separatedBy: " (")[0]).tag(tool.rawValue)
+                        Text(tool.name).tag(tool.rawValue)
                     }
                 }
-            }
-            Section {
-                TextField("出し入れ", text: $hotkeyDraft)
-                    .onSubmit { if parseHotkey(hotkeyDraft) != nil { store.config.hotkey = hotkeyDraft } }
-                if parseHotkey(hotkeyDraft) == nil {
-                    Text("読めない書き方です。修飾キー（cmd / ctrl / option / shift）と、英数字・tab・space のどれかを + でつなぎます。")
-                        .font(.footnote).foregroundStyle(.red)
-                }
-            } header: {
-                Text("ショートカット")
-            } footer: {
-                Text("例: option+tab、ctrl+shift+d。Return で反映します。")
             }
         case .drawing:
             Section("線") {
@@ -112,6 +101,25 @@ struct SettingsView: View {
             } footer: {
                 Text("カーソル強調を出していなくても働きます。")
             }
+        case .shortcuts:
+            Section {
+                shortcutRow("ツールバーの出し入れ", id: Config.toggleID, shortcut: normalizedShortcut(store.config.hotkey) ?? "", canClear: false)
+            } header: {
+                Text("どこでも")
+            } footer: {
+                Text("キーを押して替えます。Esc でやめます。")
+            }
+            Section("ツールバーを出している間") {
+                ForEach(Command.all, id: \.self) { command in
+                    shortcutRow(command.name, id: command.id, shortcut: store.config.shortcut(for: command))
+                }
+            }
+            Section {
+                Button("すべて既定に戻す") {
+                    stopRecording()
+                    (store.config.shortcuts, store.config.hotkey) = ([:], Config().hotkey)
+                }
+            }
         case .about:
             Section {
                 LabeledContent("バージョン \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "-")") {
@@ -123,6 +131,87 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    // ショートカットの記録。押したキーを待っている行（Command.id か Config.toggleID）
+    @State private var recording: String?
+    @State private var recordProblem: String?
+    @State private var recordMonitor: Any?
+
+    /// 1 行。押すと、次に押したキーを待つ。割り当てがあれば、キーの形と、外すボタンを出す
+    private func shortcutRow(_ title: String, id: String, shortcut: String, canClear: Bool = true) -> some View {
+        LabeledContent {
+            HStack(spacing: 6) {
+                if recording == id {
+                    Text("キーを押す…")
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 8).padding(.vertical, 2)
+                        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).stroke(Color.accentColor, lineWidth: 1.5))
+                } else {
+                    Button { startRecording(id) } label: {
+                        if shortcut.isEmpty {
+                            Text("ショートカットを追加").foregroundStyle(.tertiary)
+                        } else {
+                            HStack(spacing: 3) {
+                                ForEach(Array(shortcutSymbols(shortcut).enumerated()), id: \.offset) { _, key in
+                                    Text(key)
+                                        .font(.system(size: 11, weight: .medium))
+                                        .padding(.horizontal, 4)
+                                        .frame(minWidth: 20, minHeight: 20)
+                                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                                }
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(title) のショートカットを替える")
+                    if canClear, !shortcut.isEmpty {
+                        Button { store.config.shortcuts[id] = "" } label: { Image(systemName: "xmark.circle.fill") }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.tertiary)
+                            .accessibilityLabel("\(title) のショートカットを外す")
+                    }
+                }
+            }
+        } label: {
+            Text(title)
+            if recording == id, let recordProblem { Text(recordProblem).foregroundStyle(.red) }
+        }
+    }
+
+    private func startRecording(_ id: String) {
+        stopRecording()
+        (recording, store.isRecordingShortcut) = (id, true)
+        // キーは記録に使い、ほかへは渡さない。別の場所を押したら、記録をやめる。
+        // 記録中に出し入れのキーでツールバーを出したときは、キーが描画面へ行くので、そこでもやめる
+        let window = NSApp.keyWindow
+        recordMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { event in
+            guard event.type == .keyDown, event.window === window else {
+                stopRecording()
+                return event
+            }
+            record(keyCode: Int(event.keyCode), modifiers: event.modifierFlags.intersection([.command, .control, .option, .shift]))
+            return nil
+        }
+    }
+
+    private func stopRecording() {
+        if let recordMonitor { NSEvent.removeMonitor(recordMonitor) }
+        (recording, recordProblem, recordMonitor, store.isRecordingShortcut) = (nil, nil, nil, false)
+    }
+
+    private func record(keyCode: Int, modifiers: NSEvent.ModifierFlags) {
+        guard let id = recording, !(keyCode == kVK_Escape && modifiers.isEmpty) else { return stopRecording() }
+        guard let shortcut = shortcutText(keyCode: keyCode, modifiers: modifiers) else {
+            recordProblem = "このキーは使えません。英数字・Tab・Space を使います。"
+            return
+        }
+        if let problem = store.config.problem(assigning: shortcut, to: id) {
+            recordProblem = problem
+            return
+        }
+        if id == Config.toggleID { store.config.hotkey = shortcut } else { store.config.shortcuts[id] = shortcut }
+        stopRecording()
     }
 
     private static let sizeNames = ["最小", "小", "中", "大", "最大"]

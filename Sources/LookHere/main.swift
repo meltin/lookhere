@@ -78,7 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // ⌘W は、ふつうはメニューの「閉じる」が受けるが、このアプリにはそのメニューがない
         escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             let isClosing = MainActor.assumeIsolated {
-                guard let window = self?.settingsWindow, event.window === window else { return false }
+                guard let self, let window = self.settingsWindow, event.window === window, !self.store.isRecordingShortcut else { return false }
                 let isCommandW = Int(event.keyCode) == kVK_ANSI_W
                     && event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command
                 guard isCommandW || (Int(event.keyCode) == kVK_Escape
