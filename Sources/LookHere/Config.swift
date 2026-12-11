@@ -19,7 +19,7 @@ struct Config: Codable, Equatable {
     var arrowEndHead = true
     /// 描いたものを、数秒で自動で消す。入れている間に描いたものだけが消える
     var fadesDrawings = false
-    /// 描き終えてから、消え始めるまでの秒数。fadeSecondsSteps のどれか
+    /// 描き終えてから、消え始めるまでの秒数
     var fadeSeconds = 3.0
     /// 既定から替えたショートカット。操作の名前（Command.id）→ "p" や "cmd+shift+z"。空の文字は、割り当てなし
     var shortcuts: [String: String] = [:]
@@ -84,14 +84,13 @@ struct Config: Codable, Equatable {
         arrowStartHead = try values.decodeIfPresent(Bool.self, forKey: .arrowStartHead) ?? defaults.arrowStartHead
         arrowEndHead = try values.decodeIfPresent(Bool.self, forKey: .arrowEndHead) ?? defaults.arrowEndHead
         fadesDrawings = try values.decodeIfPresent(Bool.self, forKey: .fadesDrawings) ?? defaults.fadesDrawings
-        fadeSeconds = Self.nearestStep(to: try values.decodeIfPresent(Double.self, forKey: .fadeSeconds) ?? defaults.fadeSeconds, in: Self.fadeSecondsSteps)
+        fadeSeconds = try values.decodeIfPresent(Double.self, forKey: .fadeSeconds) ?? defaults.fadeSeconds
         shortcuts = try values.decodeIfPresent([String: String].self, forKey: .shortcuts) ?? defaults.shortcuts
     }
 
     // 帯と設定画面で選べる 5 段階。設定の値は、必ずこのどれかにする（読み込むときに、いちばん近い段階へ寄せる）
     static let strokeWidths = [2.0, 4, 6, 10, 16]
     static let highlightSizes = [40.0, 56, 72, 96, 128]
-    static let fadeSecondsSteps = [2.0, 3, 5, 10]
     static func nearestStep(to value: Double, in steps: [Double]) -> Double {
         steps.min { abs($0 - value) < abs($1 - value) } ?? value
     }
@@ -99,6 +98,7 @@ struct Config: Codable, Equatable {
     // 手で書かれた値をそのまま信用しない。使う直前に範囲へ収める
     var clampedStrokeWidth: CGFloat { min(max(strokeWidth, 1), 20) }
     var clampedMosaicStrength: CGFloat { min(max(mosaicStrength, 1), 20) }
+    var clampedFadeSeconds: Double { min(max(fadeSeconds, 0.5), 60) }
     var clampedRingSize: CGFloat { min(max(cursorHighlight.size, 32), 200) }
     var clampedClickSize: CGFloat { min(max(cursorHighlight.clickSize, 32), 200) }
 }

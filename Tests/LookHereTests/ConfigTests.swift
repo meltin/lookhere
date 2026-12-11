@@ -42,6 +42,10 @@ import Testing
     config.cursorHighlight.size = -5
     #expect(config.clampedStrokeWidth == 20)
     #expect(config.clampedRingSize == 32)
+    config.fadeSeconds = 0
+    #expect(config.clampedFadeSeconds == 0.5)
+    config.fadeSeconds = 7.5
+    #expect(config.clampedFadeSeconds == 7.5)
 }
 
 @Test func hexColorsRoundTripAndRejectGarbage() {
