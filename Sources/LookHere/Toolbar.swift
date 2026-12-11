@@ -238,7 +238,7 @@ struct ToolbarView: View {
         // bar の並びと同じ順。nil は区切り線（1.5 + 余白 4×2）か、ツールではないボタン
         let slots: [(Tool?, CGFloat)] = [(.select, Self.barSize), (nil, 9.5), (.pen, Self.barSize), (nil, 9.5)]
             + Tool.groups.flatMap { $0.map { (Optional($0), Self.barSize) } + [(nil, 9.5)] }
-            + [(nil, Self.barSize), (nil, Self.barSize), (.capture, Self.barSize), (nil, 9.5), (nil, Self.barSize), (nil, Self.barSize), (nil, Self.barSize), (nil, 9.5), (nil, Self.barSize)]
+            + [(nil, Self.barSize), (nil, Self.barSize), (.capture, Self.barSize), (nil, 9.5), (nil, Self.barSize), (nil, Self.barSize), (nil, Self.barSize), (nil, Self.barSize), (nil, 9.5), (nil, Self.barSize)]
         let target: Tool = model.extraOptions != nil ? .capture : Tool.freehand.contains(model.tool) ? .pen : model.tool
         // カーソル強調のボタンは撮影の 2 つ手前、クリックの効果は 1 つ手前
         let back = switch model.extraOptions {
