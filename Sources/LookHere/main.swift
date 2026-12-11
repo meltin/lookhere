@@ -405,7 +405,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             onClearAll: { [weak self] in self?.canvasView?.clearAll() },
             onCaptureScreen: { [weak self] in self?.capture(nil) },
             onWidthStep: { [weak self] in self?.canvasView?.resetScaleOfSelected() },
-            onClose: { [weak self] in self?.toggleToolbar() }
+            onClose: { [weak self] in self?.closeEverything() }
         ))
         model.onToolTip = { [weak self] in self?.showToolTip($0) }
         model.onCaptureChange = { [weak self] in self?.updateCaptureHover() }
@@ -422,7 +422,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.acceptsMouseMovedEvents = true
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue - 1)
         panel.collectionBehavior = overlayBehavior
-        let view = CanvasView(store: store, model: model, onSettings: { [weak self] in self?.openSettings() }, onClose: { [weak self] in self?.toggleToolbar() },
+        let view = CanvasView(store: store, model: model, onSettings: { [weak self] in self?.openSettings() }, onClose: { [weak self] in self?.closeEverything() },
                               onCapture: { [weak self] in self?.capture($0) })
         view.onMosaicChange = { [weak self] in self?.setBackdrop($0) }
         panel.contentView = view
@@ -497,6 +497,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func toggleAutoFade() { store.config.fadesDrawings.toggle() }
 
     @objc func clearAll() { canvasView?.clearAll() }
+
+    /// Esc と、ツールバーの ✕。バーを閉じ、カーソル強調も切る（⌥Tab は、バーだけを閉じて強調は残す）
+    private func closeEverything() {
+        if toolbar?.isVisible == true { toggleToolbar() }
+        store.config.cursorHighlight.enabled = false
+    }
 
     @objc func selectEdge(_ sender: NSMenuItem) {
         guard let edge = (sender.representedObject as? String).flatMap(ToolbarEdge.init) else { return }
