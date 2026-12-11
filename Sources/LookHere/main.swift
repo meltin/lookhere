@@ -276,8 +276,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ring.setFrameOrigin(NSPoint(x: p.x - ring.frame.width / 2, y: p.y - ring.frame.height / 2))
         // apply の途中では store.config がまだ古いので、applied を読む
         let highlight = applied?.cursorHighlight
-        // レーザーの間は、矢印カーソルを隠す。ツールバーの上では、ボタンを押せるように出す
-        hideCursor(highlight?.enabled == true && highlight?.style == .laser && !isOverToolbar)
+        // レーザーと指示棒の間は、矢印カーソルを隠す。ツールバーの上では、ボタンを押せるように出す
+        hideCursor(highlight?.enabled == true && [.laser, .stick].contains(highlight?.style) && !isOverToolbar)
         stick?.alphaValue = isOverToolbar ? 0 : 1
         stickTip = p
         poseStick(follows: false)
