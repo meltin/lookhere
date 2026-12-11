@@ -35,9 +35,9 @@ struct Config: Codable, Equatable {
         var clickColor = "#FFCC00"
         var clickSize = 72.0
 
-        /// 輪（縁と薄い塗り）、線（縁だけ）、円（塗りだけ）
+        /// 輪（縁と薄い塗り）、線（縁だけ）、円（塗りだけ）、レーザー（光る小さな点）
         enum Style: String, Codable, CaseIterable {
-            case ring, outline, disc
+            case ring, outline, disc, laser
         }
 
         /// 波紋（広がる輪）、はじける線（放射状の線と点と十字）

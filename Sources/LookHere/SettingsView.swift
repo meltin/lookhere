@@ -83,6 +83,7 @@ struct SettingsView: View {
                     Text("輪").tag(Config.CursorHighlight.Style.ring)
                     Text("線だけ").tag(Config.CursorHighlight.Style.outline)
                     Text("円").tag(Config.CursorHighlight.Style.disc)
+                    Text("レーザー").tag(Config.CursorHighlight.Style.laser)
                 }
                 .pickerStyle(.segmented)
                 ColorPicker("色", selection: color(\.cursorHighlight.color), supportsOpacity: false)

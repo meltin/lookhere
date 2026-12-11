@@ -28,6 +28,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var ring: NSWindow?
     private var ripple: NSWindow?
     private let wave = CAShapeLayer()
+    private let laser = CAShapeLayer()
+    private let laserCore = CAShapeLayer()
     private var toolbar: NSPanel?
     private var canvas: CanvasPanel?
     private var canvasView: CanvasView?
@@ -108,9 +110,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             case .ring: (4, 0.2)
             case .outline: (4, 0)
             case .disc: (0, 0.4)
+            case .laser: (0, 0)
             }
             layer.borderWidth = border
             layer.backgroundColor = color.withAlphaComponent(fill).cgColor
+            // レーザーは、色の点と白い芯を、同じ色の影で光らせる。窓は size の正方形なので、光が四角く切れないよう点は小さくする
+            if laser.superlayer == nil {
+                layer.addSublayer(laser)
+                laser.addSublayer(laserCore)
+            }
+            let circle = { (r: CGFloat) in CGPath(ellipseIn: CGRect(x: size / 2 - r, y: size / 2 - r, width: 2 * r, height: 2 * r), transform: nil) }
+            let dot = size * 0.14
+            laser.isHidden = config.cursorHighlight.style != .laser
+            laser.path = circle(dot)
+            laser.shadowPath = laser.path
+            laser.fillColor = color.cgColor
+            laser.shadowColor = color.cgColor
+            (laser.shadowOpacity, laser.shadowOffset, laser.shadowRadius) = (1, .zero, dot)
+            laserCore.path = circle(dot * 0.45)
+            laserCore.fillColor = NSColor.white.withAlphaComponent(0.85).cgColor
             moveRing()
             // クリックの効果（波紋の輪か、はじける線）は、輪より一回り大きい窓に描く
             if let ripple, let host = ripple.contentView?.layer {
