@@ -77,7 +77,16 @@ struct SettingsView: View {
                 ColorPicker("蛍光ペンの色", selection: color(\.highlighterColor), supportsOpacity: false)
                 Toggle("描いたものを数秒で消す", isOn: $store.config.fadesDrawings)
                 // 打ち終えて Return を押すか、欄を離れると効く。0.5〜60 秒の外は、使うときに収める
-                TextField("消えるまで（秒）", value: $store.config.fadeSeconds, format: .number)
+                // 枠と上下のボタンを付けて、打ち込めることが見て分かるようにする
+                LabeledContent("消えるまで") {
+                    TextField("消えるまで", value: $store.config.fadeSeconds, format: .number)
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 56)
+                    Text("秒")
+                    Stepper("消えるまで", value: $store.config.fadeSeconds, in: 0.5...60, step: 1).labelsHidden()
+                }
                     .disabled(!store.config.fadesDrawings)
             }
         case .cursor:
