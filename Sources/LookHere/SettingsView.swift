@@ -179,7 +179,8 @@ struct SettingsView: View {
             }
             .layoutPriority(1) // 右の部品に押されて、名前が折り返さないように
             Spacer(minLength: 8)
-            if let command { ShortcutField(store: store, title: title, id: command.id) }
+            // キーは縮めない。幅が足りないときは、左の名前と説明が折り返す
+            if let command { ShortcutField(store: store, title: title, id: command.id).fixedSize() }
             Toggle(title, isOn: isOn).labelsHidden().toggleStyle(.switch)
         }
     }
