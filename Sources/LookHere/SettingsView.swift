@@ -177,6 +177,7 @@ struct SettingsView: View {
                 Text(title)
                 Text(detail).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
+            .layoutPriority(1) // 右の部品に押されて、名前が折り返さないように
             Spacer(minLength: 8)
             if let command { ShortcutField(store: store, title: title, id: command.id) }
             Toggle(title, isOn: isOn).labelsHidden().toggleStyle(.switch)
@@ -277,7 +278,7 @@ struct ShortcutField: View {
                 } else {
                     Button(action: start) {
                         if shortcut.isEmpty {
-                            Text("ショートカットを追加").foregroundStyle(.tertiary)
+                            Text("キーを追加").foregroundStyle(.tertiary)
                         } else {
                             HStack(spacing: 3 * scale) {
                                 ForEach(Array(shortcutSymbols(shortcut).enumerated()), id: \.offset) { _, key in

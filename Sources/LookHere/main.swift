@@ -124,7 +124,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.delegate = self
         welcomeWindow = window
-        window.center()
+        // カーソルのある画面の中央へ出す（center() は別の画面や端を選ぶことがある）
+        if let area = cursorScreen?.visibleFrame {
+            window.setFrameOrigin(NSPoint(x: area.midX - window.frame.width / 2, y: area.midY - window.frame.height / 2))
+        }
         NSApp.setActivationPolicy(.regular)
         bringForward(window)
     }

@@ -5,6 +5,8 @@ import SwiftUI
 struct WelcomeView: View {
     @ObservedObject var store: SettingsStore
     let onClose: () -> Void
+    /// 許可が入っているか。見た目を確かめるときに、入っていない状態を渡せるようにしてある
+    var isTrusted: () -> Bool = { AXIsProcessTrusted() }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -25,7 +27,7 @@ struct WelcomeView: View {
                 reason("pencil.tip", "許可しなくても描けます。その間は、スクロールだけが通りません。")
                 Spacer()
                 // 許可はシステム設定で入れるので、開いている間は 1 秒ごとに見直す
-                TimelineView(.periodic(from: .now, by: 1)) { _ in footer(isTrusted: AXIsProcessTrusted()) }
+                TimelineView(.periodic(from: .now, by: 1)) { _ in footer(isTrusted: isTrusted()) }
             }
             .padding(24)
         }
@@ -64,7 +66,7 @@ struct WelcomeView: View {
             if isTrusted {
                 Label("許可されました", systemImage: "checkmark.circle.fill").fontWeight(.semibold)
             } else {
-                // macOS のダイアログが出て、そこからシステム設定を開ける。LookHere が一覧に載るのもこのとき
+                // macOS のダイアログが出て、そこからシステム設定を開ける
                 Button("許可する…") {
                     _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
                 }
