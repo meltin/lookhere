@@ -43,6 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var canvas: CanvasPanel?
     private var canvasView: CanvasView?
     private var settingsWindow: NSWindow?
+    private var welcomeWindow: NSWindow?
     private var statusItem: NSStatusItem?
     private var edgeMenu: NSMenu?
     private var fadeMenuItem: NSMenuItem?
@@ -87,11 +88,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             },
         ]
 
-        // 設定の窓を Esc と ⌘W で閉じる。日本語入力の変換中の Esc は、変換の取り消しなので通す。
+        // 設定の窓と、はじめの案内を Esc と ⌘W で閉じる。日本語入力の変換中の Esc は、変換の取り消しなので通す。
         // ⌘W は、ふつうはメニューの「閉じる」が受けるが、このアプリにはそのメニューがない
         escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             let isClosing = MainActor.assumeIsolated {
-                guard let self, let window = self.settingsWindow, event.window === window, !self.store.isRecordingShortcut else { return false }
+                guard let self, let window = event.window, window === self.settingsWindow || window === self.welcomeWindow,
+                      !self.store.isRecordingShortcut else { return false }
                 let isCommandW = Int(event.keyCode) == kVK_ANSI_W
                     && event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command
                 guard isCommandW || (Int(event.keyCode) == kVK_Escape
@@ -105,6 +107,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // 起動時に1回、そのあとは設定が変わるたびに反映する（画面からでもファイルからでも同じ道を通る）
         fputs("launch: AXIsProcessTrusted=\(AXIsProcessTrusted())\n", stderr)
         applying = store.$config.removeDuplicates().sink { [weak self] config in self?.apply(config) }
+
+        // はじめの案内は 1 回だけ。見たかどうかは Mac ごとのことなので、設定ファイルには書かない
+        if !UserDefaults.standard.bool(forKey: "welcomeSeen") {
+            UserDefaults.standard.set(true, forKey: "welcomeSeen")
+            showWelcome()
+        }
+    }
+
+    private func showWelcome() {
+        // 許可が要る理由はこの窓が伝える。案内のキーを試したときに、macOS のダイアログを重ねて出さない
+        didPromptAccessibility = true
+        let window = NSWindow(contentViewController: NSHostingController(rootView: WelcomeView(store: store, onClose: { [weak self] in self?.welcomeWindow?.close() })))
+        window.title = "LookHere へようこそ"
+        window.styleMask = [.titled, .closable]
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        welcomeWindow = window
+        window.center()
+        NSApp.setActivationPolicy(.regular)
+        bringForward(window)
     }
 
     private func apply(_ config: Config) {
@@ -562,8 +584,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    // 設定の窓を閉じたら、Dock に出ないアプリに戻る
+    // 設定の窓と、はじめの案内を両方閉じたら、Dock に出ないアプリに戻る
     func windowWillClose(_ notification: Notification) {
+        let closing = notification.object as? NSWindow
+        guard ![settingsWindow, welcomeWindow].contains(where: { $0 !== closing && $0?.isVisible == true }) else { return }
         NSApp.setActivationPolicy(.accessory)
         // アプリの切り替え（AltTab など）は、前面から外れたときに種類を見直す。これがないと、窓のないまま一覧に残る
         NSApp.deactivate()
