@@ -42,11 +42,46 @@ struct Config: Codable, Equatable {
         /// 輪（縁と薄い塗り）、線（縁だけ）、円（塗りだけ）、レーザー（光る小さな点）、指示棒（画面の下から伸びる、手の付いた棒）
         enum Style: String, Codable, CaseIterable {
             case ring, outline, disc, laser, stick
+
+            var label: String {
+                switch self {
+                case .ring: "輪"
+                case .outline: "線だけ"
+                case .disc: "円"
+                case .laser: "レーザー"
+                case .stick: "指示棒"
+                }
+            }
+
+            /// ツールバーの帯と設定の画面で、同じ絵を見せる
+            var symbol: String {
+                switch self {
+                case .ring: "circle.circle"
+                case .outline: "circle"
+                case .disc: "circle.fill"
+                case .laser: "laser.burst"
+                case .stick: "hand.point.up"
+                }
+            }
         }
 
         /// 波紋（広がる輪）、はじける線（放射状の線と点と十字）
-        enum ClickEffect: String, Codable {
+        enum ClickEffect: String, Codable, CaseIterable {
             case ripple, burst
+
+            var label: String {
+                switch self {
+                case .ripple: "波紋"
+                case .burst: "はじける線"
+                }
+            }
+
+            var symbol: String {
+                switch self {
+                case .ripple: "dot.circle.and.hand.point.up.left.fill"
+                case .burst: "sparkles"
+                }
+            }
         }
 
         init() {}

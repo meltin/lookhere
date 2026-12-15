@@ -292,17 +292,16 @@ struct ToolbarView: View {
             separator
             if model.extraOptions == .highlight {
                 let style = store.config.cursorHighlight.style
-                ToolButton(symbol: "circle.circle", label: "輪", isSelected: style == .ring, size: Self.optionSize) { store.config.cursorHighlight.style = .ring }
-                ToolButton(symbol: "circle", label: "線だけ", isSelected: style == .outline, size: Self.optionSize) { store.config.cursorHighlight.style = .outline }
-                ToolButton(symbol: "circle.fill", label: "円", isSelected: style == .disc, size: Self.optionSize) { store.config.cursorHighlight.style = .disc }
-                ToolButton(symbol: "laser.burst", label: "レーザー", isSelected: style == .laser, size: Self.optionSize) { store.config.cursorHighlight.style = .laser }
-                ToolButton(symbol: "hand.point.up", label: "指示棒", isSelected: style == .stick, size: Self.optionSize) { store.config.cursorHighlight.style = .stick }
+                ForEach(Config.CursorHighlight.Style.allCases, id: \.self) { kind in
+                    ToolButton(symbol: kind.symbol, label: kind.label, isSelected: style == kind, size: Self.optionSize) { store.config.cursorHighlight.style = kind }
+                }
                 separator
                 sizeSteps(Config.highlightSizes, \.cursorHighlight.size, label: "大きさ")
             } else if model.extraOptions == .click {
                 let effect = store.config.cursorHighlight.clickEffect
-                ToolButton(symbol: "dot.circle.and.hand.point.up.left.fill", label: "波紋", isSelected: effect == .ripple, size: Self.optionSize) { store.config.cursorHighlight.clickEffect = .ripple }
-                ToolButton(symbol: "sparkles", label: "はじける線", isSelected: effect == .burst, size: Self.optionSize) { store.config.cursorHighlight.clickEffect = .burst }
+                ForEach(Config.CursorHighlight.ClickEffect.allCases, id: \.self) { kind in
+                    ToolButton(symbol: kind.symbol, label: kind.label, isSelected: effect == kind, size: Self.optionSize) { store.config.cursorHighlight.clickEffect = kind }
+                }
                 separator
                 sizeSteps(Config.highlightSizes, \.cursorHighlight.clickSize, label: "大きさ")
             } else {
